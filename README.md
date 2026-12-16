@@ -51,6 +51,9 @@ aussi envoyé au service) : chaque réponse de prospect (Recevoir), chaque email
   son icône.
 - App fermée : l'app **ntfy** (Android), abonnée au même sujet sur ntfy.sh,
   prévient.
+  Un appui sur la notification ouvre l'app sur « À faire » : les messages
+  portent le lien `cockpit-durot://faire`, que l'app déclare (`schemes` dans
+  `nsh.json`).
 - Le sujet est le seul secret : un nom long et aléatoire, que personne ne
   devine. Le changer = changer le secret et se réabonner dans ntfy.
 

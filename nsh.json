@@ -3,6 +3,9 @@
   "id": "co.durot.cockpit",
   "version": "0.1.0",
   "build": 1,
+  "schemes": [
+    "cockpit-durot"
+  ],
   "icon": {
     "macos": "icons/icon-macos.png",
     "android": {

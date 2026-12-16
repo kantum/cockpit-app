@@ -1,7 +1,8 @@
 // Notifications : l'app écoute le sujet ntfy privé (donné par le service,
 // /api/notifications) tant qu'elle tourne, et montre chaque message en
 // notification système. Les messages viennent des workflows (scripts/notifier.mjs).
-// App fermée, c'est l'app ntfy Android, abonnée au même sujet, qui prévient.
+// App fermée, c'est l'app ntfy Android, abonnée au même sujet, qui prévient ;
+// un appui ouvre l'app par le lien cockpit-durot:// du message (champ click).
 
 import { Notifications } from "nsh";
 import { appel } from "./api";

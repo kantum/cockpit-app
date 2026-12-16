@@ -3,7 +3,7 @@
 // valider, réponses, demandes), les prospects et les workflows, et applique
 // les décisions par le service, qui les commite dans kantum/agence.
 
-import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, View, WebView } from "nsh";
+import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, UrlScheme, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
 import { badge, demarrerNotifications } from "./notifications";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
@@ -501,6 +501,13 @@ function App() {
       verifierMaj();
     }
     etaitActive = active;
+  });
+  // Un appui sur une notification ntfy (app fermée) ouvre l'app par un lien
+  // cockpit-durot://<onglet> : on montre l'onglet et on recharge l'état.
+  UrlScheme.on("open", ({ url }) => {
+    const cible = url.replace(/^cockpit-durot:\/*/, "").split(/[/?#]/)[0];
+    onglet.set(["prospects", "workflows"].includes(cible) ? cible : "faire");
+    if (jeton()) charger(true);
   });
   // Cmd+R (Ctrl+R ailleurs) recharge, comme un navigateur.
   demarrerMajs();
