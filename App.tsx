@@ -1,0 +1,451 @@
+// Cockpit durot : l'app du dirigeant (Android, Mac), cliente du service
+// cockpit.durot.co. Elle montre ce qu'il y a à faire (appels, emails à
+// valider, réponses, demandes), les prospects et les workflows, et applique
+// les décisions par le service, qui les commite dans kantum/agence.
+
+import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, View, WebView } from "nsh";
+import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
+import { badge, demarrerNotifications } from "./notifications";
+import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
+import { appel, chargerJeton, enregistrerJeton, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
+
+const etat = signal<any>(null);
+const erreur = signal<string | null>(null);
+const occupe = signal(false);
+const onglet = signal("faire");
+// Actualisation (tirer vers le bas, Cmd+R, retour dans l'app) : la liste
+// descend et laisse sous l'en-tête la place d'un spinner dessiné par l'app.
+const tire = signal(false);
+const ESPACE_SPINNER = 56;
+const tirage = createAnimatedValue(0); // de combien la liste est tirée
+
+async function actualiser() {
+  if (tire()) return;
+  tire.set(true);
+  try {
+    await charger();
+  } finally {
+    tire.set(false);
+  }
+}
+
+// silencieux : mise à jour en arrière-plan (retour dans l'app, notification),
+// sans griser les boutons ni effacer une erreur affichée.
+async function charger(silencieux = false) {
+  if (!silencieux) {
+    occupe.set(true);
+    erreur.set(null);
+  }
+  try {
+    const e = await appel("/api/etat");
+    etat.set(e);
+    badge(e);
+    demarrerNotifications(() => charger(true));
+  } catch (e) {
+    if (!silencieux && !(e instanceof NonConnecte)) erreur.set(String((e as Error).message ?? e));
+  } finally {
+    if (!silencieux) occupe.set(false);
+  }
+}
+
+async function agir(chemin: string, corps: unknown) {
+  occupe.set(true);
+  erreur.set(null);
+  try {
+    await appel(chemin, corps);
+    await charger();
+  } catch (e) {
+    if (!(e instanceof NonConnecte)) erreur.set(String((e as Error).message ?? e));
+    occupe.set(false);
+  }
+}
+
+async function confirmer(titre: string, description?: string) {
+  const { action } = await AlertDialog.show({
+    title: titre,
+    description,
+    actions: [
+      { label: "Annuler", role: "cancel", id: "non" },
+      { label: "Confirmer", id: "oui" },
+    ],
+  });
+  return action === "oui";
+}
+
+const ouvrir = (url?: string | null) => {
+  if (url) openUrl(url).catch((e) => erreur.set(String(e?.message ?? e)));
+};
+
+// --- Éléments communs ---
+
+function Bouton(props: { label: string; onPress: () => void; ton?: "principal" | "danger" | "neutre" }) {
+  const fond = props.ton === "danger" ? "bg-red-600 active:bg-red-700" : props.ton === "neutre" ? "bg-muted active:bg-muted/80" : "bg-blue-600 active:bg-blue-700";
+  const texte = props.ton === "neutre" ? "text-foreground" : props.ton === "danger" ? "text-white" : "text-white";
+  return (
+    <Button onPress={props.onPress} disabled={occupe()} class={`cursor-pointer rounded-(--radius) px-3 py-2 disabled:cursor-default disabled:opacity-50 ${fond}`}>
+      <Text class={`text-sm font-medium ${texte}`}>{props.label}</Text>
+    </Button>
+  );
+}
+
+function Carte(props: { children: any }) {
+  return <View class="gap-2 rounded-xl border border-border bg-card p-3">{props.children}</View>;
+}
+
+function Titre(props: { texte: string; nombre?: number }) {
+  return (
+    <Text class="mt-4 text-base font-semibold text-foreground">
+      {props.texte}
+      {props.nombre !== undefined ? ` (${props.nombre})` : ""}
+    </Text>
+  );
+}
+
+const Discret = (props: { texte?: string | null }) => (props.texte ? <Text class="text-sm text-muted-foreground">{props.texte}</Text> : null);
+
+const extrait = (t?: string, n = 400) => (t && t.length > n ? `${t.slice(0, n)}…` : t ?? "");
+
+// --- À faire ---
+
+const RESULTATS = [
+  { id: "email", label: "Email obtenu (saisi dans la note)" },
+  { id: "whatsapp", label: "Démo envoyée par WhatsApp" },
+  { id: "interesse", label: "Intéressé" },
+  { id: "rappeler", label: "À rappeler" },
+  { id: "messagerie", label: "Messagerie" },
+  { id: "pas-interesse", label: "Pas intéressé" },
+  { id: "stop", label: "Ne plus contacter" },
+];
+
+// Boutons de la présence en ligne du prospect (calculés par le service).
+function Liens(props: { liens?: any[] }) {
+  return (
+    <View class="flex-row flex-wrap gap-2">
+      <Each of={props.liens ?? []} key={(l: any) => l.type}>
+        {(l) => <Bouton label={l().label} ton={l().type === "telephone" ? "principal" : "neutre"} onPress={() => ouvrir(l().url)} />}
+      </Each>
+    </View>
+  );
+}
+
+// Fiche du CRM mise en forme : les champs remplis, puis l'historique et les notes.
+function mettreEnForme(texte: string) {
+  const m = texte.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  const champs = (m?.[1] ?? "")
+    .split("\n")
+    .map((l) => l.match(/^([a-z_]+):\s*(.*)$/))
+    .filter((x): x is RegExpMatchArray => !!x && x[2].trim() !== "" && !["slug", "nom", "google_place_id", "siren", "naf"].includes(x[1]))
+    .map((x) => `${x[1].replace(/_/g, " ")} : ${x[2].replace(/^"|"$/g, "")}`);
+  const corps = texte.slice(m ? m[0].length : 0).trim();
+  return [champs.join("\n"), corps].filter(Boolean).join("\n\n");
+}
+
+// Aperçu de la fiche, qui se déroule pour la fiche complète (chargée à la demande).
+function Fiche(props: { slug: string; apercu?: string }) {
+  const ouvert = signal(false);
+  const texte = signal<string | null>(null);
+  const basculer = async () => {
+    ouvert.set(!ouvert());
+    if (!ouvert() || texte() != null) return;
+    try {
+      const r = await appel(`/api/fiches/${props.slug}`);
+      texte.set(mettreEnForme(String(r.texte ?? "")));
+    } catch (e) {
+      if (!(e instanceof NonConnecte)) texte.set(`Fiche indisponible : ${String((e as Error).message ?? e)}`);
+    }
+  };
+  return (
+    <View class="gap-1">
+      {ouvert() ? <Text class="text-sm text-foreground">{texte() ?? "Chargement de la fiche…"}</Text> : <Discret texte={extrait(props.apercu, 240)} />}
+      <Button onPress={basculer} class="cursor-pointer self-start py-1">
+        <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Réduire la fiche" : "Voir la fiche complète"}</Text>
+      </Button>
+    </View>
+  );
+}
+
+function Appel(props: { a: any }) {
+  const note = signal("");
+  const choix = signal(false);
+  const noter = async (resultat: string) => {
+    choix.set(false);
+    const n = note().trim();
+    const corps: any = { resultat };
+    if (resultat === "email") corps.email = n;
+    else if (n) corps.note = n;
+    await agir(`/api/appels/${props.a.slug}`, corps);
+  };
+  return (
+    <Carte>
+      <Text class="font-semibold text-foreground">{props.a.nom}</Text>
+      <Discret texte={[props.a.metier, props.a.ville, props.a.telephone, props.a.statut, props.a.score != null ? `score ${props.a.score}` : null].filter(Boolean).join(" · ")} />
+      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
+      <Liens liens={props.a.liens} />
+      <Input
+        value={note()}
+        onChange={({ value }) => note.set(value)}
+        placeholder="Note, ou email obtenu"
+        autoCapitalize="none"
+        class="rounded-(--radius) border border-border px-3 py-2 text-foreground"
+      />
+      {choix() ? (
+        <View class="gap-2 rounded-xl border border-border p-2">
+          <Text class="text-sm font-medium text-foreground">Résultat de l'appel</Text>
+          <View class="flex-row flex-wrap gap-2">
+            <Each of={RESULTATS} key={(r: any) => r.id}>
+              {(r) => <Bouton label={r().label} ton={r().id === "stop" ? "danger" : "neutre"} onPress={() => noter(r().id)} />}
+            </Each>
+          </View>
+          <Bouton label="Annuler" ton="neutre" onPress={() => choix.set(false)} />
+        </View>
+      ) : (
+        <Bouton label="Noter le résultat…" onPress={() => choix.set(true)} />
+      )}
+    </Carte>
+  );
+}
+
+function AFaire() {
+  const f = () => etat()?.aFaire ?? {};
+  return (
+    <View class="gap-2">
+      <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f().appels ?? []).length} />
+      <Each of={f().appels ?? []} key={(a: any) => a.slug}>
+        {(a) => <Appel a={a()} />}
+      </Each>
+
+      <Titre texte="Emails à valider" nombre={(f().emailsAValider ?? []).length} />
+      <Each of={f().emailsAValider ?? []} key={(e: any) => e.fichier}>
+        {(e) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
+            <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
+            <Text class="text-sm text-foreground">{extrait(e().corps, 1200)}</Text>
+            <View class="flex-row gap-2">
+              <Bouton label="Valider" onPress={async () => (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) && agir(`/api/emails/${e().fichier}`, { decision: "valider" })} />
+              <Bouton label="Refuser" ton="danger" onPress={async () => (await confirmer("Refuser cet email ?")) && agir(`/api/emails/${e().fichier}`, { decision: "refuser" })} />
+            </View>
+          </Carte>
+        )}
+      </Each>
+
+      <Titre texte="Réponses reçues" nombre={(f().reponses ?? []).length} />
+      <Each of={f().reponses ?? []} key={(r: any) => r.fichier}>
+        {(r) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
+            <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
+            <Text class="text-sm text-foreground">{extrait(r().texte, 1200)}</Text>
+            <Bouton label="Marquer comme traitée" ton="neutre" onPress={() => agir(`/api/reponses/${r().fichier}`, {})} />
+          </Carte>
+        )}
+      </Each>
+
+      <Titre texte="Demandes des agents" nombre={(f().demandes ?? []).length} />
+      <Each of={f().demandes ?? []} key={(d: any) => d.fichier}>
+        {(d) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{d().titre}</Text>
+            <Text class="text-sm text-foreground">{extrait(d().texte, 1500)}</Text>
+            <View class="flex-row gap-2">
+              <Bouton label="Valider" onPress={async () => (await confirmer(`Valider : ${d().titre} ?`)) && agir(`/api/demandes/${d().fichier}`, { decision: "validée" })} />
+              <Bouton label="Refuser" ton="danger" onPress={async () => (await confirmer(`Refuser : ${d().titre} ?`)) && agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })} />
+            </View>
+          </Carte>
+        )}
+      </Each>
+
+      <Titre texte="Relances dues" nombre={(f().actionsDues ?? []).length} />
+      <Each of={f().actionsDues ?? []} key={(p: any) => p.slug}>
+        {(p) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{p().nom}</Text>
+            <Discret texte={[p().statut, p().ville, p().prochaine_action].filter(Boolean).join(" · ")} />
+          </Carte>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+// --- Prospects ---
+
+function Prospects() {
+  const voirPerdus = signal(false);
+  const liste = () => (etat()?.fiches ?? []).filter((p: any) => voirPerdus() || !["perdu", "opposé"].includes(p.statut));
+  const compte = () => Object.entries(etat()?.parStatut ?? {}).filter(([, n]) => (n as number) > 0);
+  return (
+    <View class="gap-2">
+      <View class="mt-4 flex-row flex-wrap gap-2">
+        <Each of={compte()} key={(c: any) => c[0]}>
+          {(c) => (
+            <View class="rounded-(--radius) bg-muted px-3 py-1">
+              <Text class="text-sm text-foreground">{`${c()[0]} : ${c()[1]}`}</Text>
+            </View>
+          )}
+        </Each>
+      </View>
+      <Bouton label={voirPerdus() ? "Cacher les perdus" : "Voir aussi les perdus"} ton="neutre" onPress={() => voirPerdus.set(!voirPerdus())} />
+      <Each of={liste()} key={(p: any) => p.slug}>
+        {(p) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{p().nom}</Text>
+            <Discret texte={[p().statut, p().metier, p().ville, p().score != null ? `score ${p().score}` : null, p().canal].filter(Boolean).join(" · ")} />
+            <Fiche slug={p().slug} apercu={p().motif} />
+            <Liens liens={p().liens} />
+          </Carte>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+// --- Workflows ---
+
+const LANCABLES = [
+  { nom: "recevoir", label: "Lire les boîtes mail" },
+  { nom: "qualifier", label: "Qualifier les prospects" },
+  { nom: "envoyer", label: "Envoyer les emails validés" },
+  { nom: "prospection", label: "Chercher des prospects" },
+];
+
+function Workflows() {
+  const run = (nom: string) => etat()?.workflows?.[nom];
+  const resume = (r: any) => (r ? `${r.conclusion ?? r.statut} · ${String(r.date ?? "").slice(0, 16).replace("T", " ")} · ${r.evenement}` : "jamais lancé");
+  return (
+    <View class="gap-2">
+      <Titre texte="Workflows" />
+      <Each of={LANCABLES} key={(w) => w.nom}>
+        {(w) => (
+          <Carte>
+            <Text class="font-semibold text-foreground">{w().label}</Text>
+            <Discret texte={`Dernier : ${resume(run(w().nom))}`} />
+            <View class="flex-row gap-2">
+              <Bouton label="Lancer" onPress={async () => (await confirmer(`Lancer « ${w().label} » ?`)) && agir(`/api/workflows/${w().nom}`, {})} />
+              {run(w().nom)?.url ? <Bouton label="Voir sur GitHub" ton="neutre" onPress={() => ouvrir(run(w().nom).url)} /> : null}
+            </View>
+          </Carte>
+        )}
+      </Each>
+    </View>
+  );
+}
+
+// --- Écrans ---
+
+function Connexion() {
+  return (
+    <View class="flex-1 gap-2 bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)]">
+      <View class="px-4 pt-4">
+        <Text class="text-xl font-semibold text-foreground">Cockpit durot</Text>
+        <Discret texte="Connecte-toi avec ton email : Cloudflare t'envoie un code." />
+      </View>
+      <WebView
+        src={`${SERVICE}/connexion-app`}
+        style={{ flex: 1 }}
+        onMessage={(e) => {
+          try {
+            const { jeton: j } = JSON.parse(e.data);
+            if (j) enregistrerJeton(j).then(() => charger());
+          } catch {}
+        }}
+      />
+    </View>
+  );
+}
+
+function Principal() {
+  const tab = (valeur: string, label: string) => (
+    <Tab selected={onglet() === valeur} onPress={() => onglet.set(valeur)} class="group cursor-pointer rounded-(--radius) px-3 py-2">
+      <Text class="text-sm text-muted-foreground group-selected:text-foreground">{label}</Text>
+    </Tab>
+  );
+  // L'en-tête flotte au-dessus de la liste, qui défile dessous ; une cale en
+  // haut du contenu laisse sa place.
+  return (
+    <View class="flex-1 bg-background">
+      <Scroll
+        class="absolute inset-0"
+        
+        refreshing={tire()}
+        refreshIndicator={{ height: ESPACE_SPINNER }}
+        pullValue={tirage}
+        onRefresh={actualiser}
+      >
+        <View class="pt-[calc(env(safe-area-inset-top)+120px)]" />
+        <View selectable={platform.os !== "android" && platform.os !== "ios"} class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
+          {onglet() === "faire" ? <AFaire /> : onglet() === "prospects" ? <Prospects /> : <Workflows />}
+        </View>
+      </Scroll>
+      <View class="pointer-events-none absolute top-0 left-0 right-0 items-center pt-[calc(env(safe-area-inset-top)+120px)]">
+        <View
+          class="h-14 items-center justify-center"
+          style={{ opacity: tirage.interpolate({ inputRange: [0, ESPACE_SPINNER], outputRange: [0, 1] }) }}
+        >
+          <View class="h-6 w-6 animate-spin rounded-full border-2 border-muted border-t-blue-600" />
+        </View>
+      </View>
+      <View
+        class="absolute top-0 left-0 right-0 border-b border-border/60 bg-background/80 backdrop-blur-xl pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-3"
+      >
+        <View class="flex-row items-center justify-between gap-2 px-4 pt-3">
+          <View>
+            <Text class="text-xl font-semibold text-foreground">Cockpit durot</Text>
+            <Discret texte={occupe() ? "Chargement…" : etat() ? `État du ${etat().date}` : ""} />
+          </View>
+          <Bouton label="Déconnexion" ton="neutre" onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()} />
+        </View>
+        <View class="px-4 pt-3">
+          <Tabs class="flex-row self-start gap-1 rounded-xl bg-muted p-1" indicatorClass="inset-y-1 rounded-(--radius) bg-background">
+            {tab("faire", "À faire")}
+            {tab("prospects", "Prospects")}
+            {tab("workflows", "Workflows")}
+          </Tabs>
+        </View>
+        <If when={majPrete()}>
+          {(v) => (
+            <View class="mx-4 mt-3 flex-row items-center justify-between gap-2 rounded-xl bg-blue-600/15 px-3 py-2">
+              <Text class="text-sm text-foreground">{`Version ${v()} prête, installée à la prochaine ouverture.`}</Text>
+              <Bouton label="Redémarrer" onPress={redemarrer} />
+            </View>
+          )}
+        </If>
+        <If when={erreur()}>
+          {(e) => (
+            <View class="mx-4 mt-3 rounded-(--radius) bg-red-100 p-3">
+              <Text class="text-sm text-red-800">{e()}</Text>
+            </View>
+          )}
+        </If>
+      </View>
+    </View>
+  );
+}
+
+function App() {
+  // Revenir dans l'app (depuis l'arrière-plan) recharge l'état.
+  let etaitActive = true;
+  effect(() => {
+    const active = lifecycle() === "active";
+    if (active && !etaitActive) {
+      if (jeton()) charger(true);
+      verifierMaj();
+    }
+    etaitActive = active;
+  });
+  // Cmd+R (Ctrl+R ailleurs) recharge, comme un navigateur.
+  demarrerMajs();
+  keymap.bind("mod+r", () => { if (jeton()) actualiser(); });
+  chargerJeton().then(() => { if (jeton()) charger(); });
+  return (
+    <If when={pret()} else={<View class="flex-1 bg-background" />}>
+      {() => (
+        <If when={jeton()} else={<Connexion />}>
+          {() => <Principal />}
+        </If>
+      )}
+    </If>
+  );
+}
+
+mount(App);

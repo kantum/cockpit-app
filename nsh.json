@@ -1,0 +1,22 @@
+{
+  "name": "Cockpit durot",
+  "id": "co.durot.cockpit",
+  "version": "0.1.0",
+  "build": 1,
+  "icon": {
+    "macos": "icons/icon-macos.png",
+    "android": {
+      "foreground": "icons/icon-foreground.png",
+      "background": "#ffffff",
+      "monochrome": "icons/icon-foreground.png"
+    },
+    "web": "icons/icon.png",
+    "ios": "icons/icon.png",
+    "linux": "icons/icon.png",
+    "windows": "icons/icon.png"
+  },
+  "updater": {
+    "url": "https://cockpit.durot.co/mises-a-jour/latest.json",
+    "publicKey": "1RLlx5kflnMMyJlDz61ZKGdjaSIPFP5g6g93kF8ONkI="
+  }
+}

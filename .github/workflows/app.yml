@@ -1,0 +1,166 @@
+# Construit l'APK Android et le DMG Mac, et les publie dans une release
+# « cockpit-app-v0.2.N » de ce repo (Obtainium suit ces releases sur Android ;
+# l'app Mac se met à jour seule depuis le manifeste signé joint à la release).
+#
+# Le repo est public pour que les runners Mac soient gratuits. Rien de secret
+# n'y est écrit : les clés de signature sont des secrets du repo, masqués dans
+# les journaux, et ne sont jamais déposées en artefact (ici, tout le monde
+# pourrait les télécharger). Elles se créent dans le repo privé kantum/agence.
+#
+# Secrets :
+# - ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD : la clé qui signe toutes
+#   les versions Android (une autre clé = Android refuse la mise à jour).
+# - NSH_MAJ_CLE : la clé qui signe le manifeste des mises à jour Mac ; la
+#   partie publique est dans nsh.json (updater.publicKey).
+
+name: App
+
+on:
+  push:
+    branches: [master]
+    paths-ignore:
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app
+  cancel-in-progress: false
+
+env:
+  NSH_VERSION: v0.9.0
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - name: Secrets présents
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CLE: ${{ secrets.NSH_MAJ_CLE }}
+        run: |
+          manque=""
+          [ -n "$KEYSTORE_B64" ] || manque="$manque ANDROID_KEYSTORE_B64"
+          [ -n "$KEYSTORE_PASSWORD" ] || manque="$manque ANDROID_KEYSTORE_PASSWORD"
+          [ -n "$CLE" ] || manque="$manque NSH_MAJ_CLE"
+          if [ -n "$manque" ]; then
+            echo "::error::Secrets manquants dans ce repo :$manque"
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - name: Installer nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Vérifier le code
+        run: nsh check App.tsx
+      # 0.2.N : au-dessus des versions 0.1.N publiées depuis kantum/agence.
+      - id: v
+        run: |
+          echo "version=0.2.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "build=$((100 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+
+  android:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Installer nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: SDK Android
+        run: |
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" > /dev/null
+      - name: Clé de signature
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cle"
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cle/cockpit.jks"
+          echo "::add-mask::$KEYSTORE_PASSWORD"
+          echo "NSH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+      - name: Construire l'APK
+        run: |
+          nsh package App.tsx --target android --app-version "${{ needs.version.outputs.version }}" \
+            --build "${{ needs.version.outputs.build }}" --keystore "$RUNNER_TEMP/cle/cockpit.jks" --key-alias cockpit -o out
+          mv out/*.apk cockpit-durot.apk
+          rm -f "$RUNNER_TEMP/cle/cockpit.jks"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: apk
+          path: cockpit-durot.apk
+
+  macos:
+    needs: version
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Installer nsh
+        run: |
+          curl -fsSL https://nsh.dev/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      # nsh relie à chaque build un exécutable allégé (les seules parties de
+      # nsh/base importées) : le cache garde ce travail tant que la version de
+      # nsh et les imports ne changent pas.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            .nsh
+            ~/.nsh/runtime/macos-linker
+          key: nsh-macos-${{ env.NSH_VERSION }}-${{ hashFiles('**/*.tsx', '**/*.ts') }}
+          restore-keys: nsh-macos-${{ env.NSH_VERSION }}-
+      # Signée ad hoc (--sign -) : nsh produit alors aussi l'archive de mise à jour.
+      - name: Construire l'app
+        run: |
+          nsh package App.tsx --target macos --arch arm64 --app-version "${{ needs.version.outputs.version }}" \
+            --build "${{ needs.version.outputs.build }}" --sign - -o out
+      - name: Manifeste de mise à jour
+        env:
+          CLE: ${{ secrets.NSH_MAJ_CLE }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir -p maj
+          printf %s "$CLE" > "$RUNNER_TEMP/maj.secret"
+          nsh update-manifest out/*.tar.gz --key "$RUNNER_TEMP/maj.secret" \
+            --base-url "https://cockpit.durot.co/mises-a-jour/cockpit-app-v$VERSION" -o maj
+          rm "$RUNNER_TEMP/maj.secret"
+          cp out/*.tar.gz maj/
+          ls -la maj
+      - name: Faire le DMG
+        run: |
+          mkdir dmg
+          cp -R out/*.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "Cockpit durot" -srcfolder dmg -ov -format UDZO cockpit-durot.dmg
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: |
+            cockpit-durot.dmg
+            maj/
+
+  release:
+    needs: [version, android, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Publier la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          ls -R
+          gh release create "cockpit-app-v$VERSION" cockpit-durot.apk cockpit-durot.dmg maj/* \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Cockpit durot $VERSION" \
+            --notes "App du cockpit, version $VERSION (commit ${GITHUB_SHA::7}). Android : cockpit-durot.apk (Obtainium). Mac : cockpit-durot.dmg, puis mises à jour automatiques."
