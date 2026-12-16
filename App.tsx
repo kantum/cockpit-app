@@ -164,6 +164,73 @@ function Fiche(props: { slug: string; apercu?: string }) {
   );
 }
 
+// Parcours du prospect (le « stepper ») : une pastille par étape, de
+// « Identifié » à « En ligne », calculé par le service (scripts/etapes.mjs).
+// Se déroule en frise verticale avec les dates.
+const COULEUR_ETAPE: Record<string, string> = {
+  "fait": "bg-blue-600 border-blue-600",
+  "en-cours": "bg-background border-blue-600",
+  "à-faire": "bg-background border-border",
+  "sautée": "bg-muted border-muted",
+};
+
+function Parcours(props: { p: any }) {
+  const ouvert = signal(false);
+  const etapes = () => props.p.parcours?.etapes ?? [];
+  const fin = () => props.p.parcours?.fin;
+  const enCours = () => etapes().find((e: any) => e.etat === "en-cours");
+  const faites = () => etapes().filter((e: any) => e.etat === "fait").length;
+  const resume = () =>
+    fin()
+      ? `${fin().label}${fin().detail ? ` · ${fin().detail}` : ""}`
+      : enCours()
+        ? `Étape ${faites() + 1}/${etapes().length} : ${enCours().label}${enCours().detail ? ` (${enCours().detail})` : ""}`
+        : `${faites()}/${etapes().length} étapes`;
+  if (!etapes().length) return null;
+  return (
+    <View class="gap-1">
+      <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer gap-1">
+        <View class="flex-row items-center">
+          <Each of={etapes()} key={(e: any) => e.id}>
+            {(e) => (
+              <View class={`flex-row items-center ${e().id !== "trouve" ? "flex-1" : ""}`}>
+                {e().id !== "trouve" ? <View class={`h-0.5 flex-1 ${e().etat === "fait" ? "bg-blue-600" : "bg-border"}`} /> : null}
+                <View class={`h-3 w-3 rounded-full border-2 ${COULEUR_ETAPE[e().etat] ?? ""}`} />
+              </View>
+            )}
+          </Each>
+          {fin() ? <Text class="ml-1 text-sm font-semibold text-red-600">✕</Text> : null}
+        </View>
+        <Text class="text-sm text-muted-foreground">{resume()}</Text>
+      </Button>
+      {ouvert() ? (
+        <View class="gap-1 rounded-xl bg-muted/50 p-2">
+          <Each of={etapes()} key={(e: any) => e.id}>
+            {(e) => (
+              <View class="flex-row items-center gap-2">
+                <View class={`h-3 w-3 rounded-full border-2 ${COULEUR_ETAPE[e().etat] ?? ""}`} />
+                <Text class={`flex-1 text-sm ${e().etat === "sautée" || e().etat === "à-faire" ? "text-muted-foreground" : "text-foreground"} ${e().etat === "en-cours" ? "font-semibold" : ""}`}>
+                  {[e().label, e().date, e().detail].filter(Boolean).join(" · ")}
+                </Text>
+              </View>
+            )}
+          </Each>
+          {fin() ? <Text class="text-sm font-semibold text-red-600">{`✕ ${[fin().label, fin().date, fin().detail].filter(Boolean).join(" · ")}`}</Text> : null}
+        </View>
+      ) : null}
+      {props.p.parcours?.suivante === "relue" && props.p.demo_url ? (
+        <View class="flex-row flex-wrap gap-2">
+          <Bouton label="Ouvrir la démo" ton="neutre" onPress={() => ouvrir(props.p.demo_url)} />
+          <Bouton
+            label="J'ai relu la démo"
+            onPress={async () => (await confirmer(`Démo de ${props.p.nom} relue ?`, "Tout est juste : nom, téléphone, adresse, photos, prix, liens.")) && agir(`/api/relectures/${props.p.slug}`, {})}
+          />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function Appel(props: { a: any }) {
   const note = signal("");
   const choix = signal(false);
@@ -179,6 +246,7 @@ function Appel(props: { a: any }) {
     <Carte>
       <Text class="font-semibold text-foreground">{props.a.nom}</Text>
       <Discret texte={[props.a.metier, props.a.ville, props.a.telephone, props.a.statut, props.a.score != null ? `score ${props.a.score}` : null].filter(Boolean).join(" · ")} />
+      <Parcours p={props.a} />
       <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
       <Liens liens={props.a.liens} />
       <Input
@@ -291,6 +359,7 @@ function Prospects() {
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
             <Discret texte={[p().statut, p().metier, p().ville, p().score != null ? `score ${p().score}` : null, p().canal].filter(Boolean).join(" · ")} />
+            <Parcours p={p()} />
             <Fiche slug={p().slug} apercu={p().motif} />
             <Liens liens={p().liens} />
           </Carte>
