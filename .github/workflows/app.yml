@@ -88,6 +88,11 @@ jobs:
           echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/cle/cockpit.jks"
           echo "::add-mask::$KEYSTORE_PASSWORD"
           echo "NSH_KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+      # La version va aussi dans nsh.json : nsh update-manifest la lit là.
+      - name: Version dans nsh.json
+        run: |
+          jq --arg v "${{ needs.version.outputs.version }}" --argjson b "${{ needs.version.outputs.build }}" \
+            '.version = $v | .build = $b' nsh.json > nsh.tmp && mv nsh.tmp nsh.json
       - name: Construire l'APK
         run: |
           nsh package App.tsx --target android --app-version "${{ needs.version.outputs.version }}" \
@@ -118,6 +123,11 @@ jobs:
             ~/.nsh/runtime/macos-linker
           key: nsh-macos-${{ env.NSH_VERSION }}-${{ hashFiles('**/*.tsx', '**/*.ts') }}
           restore-keys: nsh-macos-${{ env.NSH_VERSION }}-
+      # La version va aussi dans nsh.json : nsh update-manifest la lit là.
+      - name: Version dans nsh.json
+        run: |
+          jq --arg v "${{ needs.version.outputs.version }}" --argjson b "${{ needs.version.outputs.build }}" \
+            '.version = $v | .build = $b' nsh.json > nsh.tmp && mv nsh.tmp nsh.json
       # Signée ad hoc (--sign -) : nsh produit alors aussi l'archive de mise à jour.
       - name: Construire l'app
         run: |
