@@ -129,8 +129,14 @@ jobs:
           jq --arg v "${{ needs.version.outputs.version }}" --argjson b "${{ needs.version.outputs.build }}" \
             '.version = $v | .build = $b' nsh.json > nsh.tmp && mv nsh.tmp nsh.json
       # Signée ad hoc (--sign -) : nsh produit alors aussi l'archive de mise à jour.
+      # Si Cargo est sur la machine (c'est le cas des runners Mac de GitHub),
+      # nsh compile son propre exécutable en LTO complet : 11 minutes à chaque
+      # build. Sans Cargo, il relie l'exécutable précompilé de sa distribution
+      # (runtime/macos), comme pour Android : on retire Cargo du PATH.
       - name: Construire l'app
         run: |
+          PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/cargo" ] || echo "$d"; done | paste -sd: -)
+          if command -v cargo; then echo "Cargo est encore dans le PATH" >&2; exit 1; fi
           nsh package App.tsx --target macos --arch arm64 --app-version "${{ needs.version.outputs.version }}" \
             --build "${{ needs.version.outputs.build }}" --sign - -o out
       - name: Manifeste de mise à jour
