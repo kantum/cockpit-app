@@ -1,19 +1,15 @@
 import { keymap } from "nsh";
 import type { CommandItem } from "nsh/base";
 
-export type TabId = "faire" | "prospects" | "workflows" | "docs";
-
-export type ShortcutId = TabId | "refresh" | "help";
-
-export type Shortcut = {
-  id: ShortcutId;
+export type ShortcutDefinition = {
+  id: string;
   group: string;
   label: string;
   keys: string;
-  keywords: string[];
+  keywords: readonly string[];
 };
 
-export const SHORTCUTS: readonly Shortcut[] = [
+export const SHORTCUTS = [
   {
     id: "faire",
     group: "Onglets",
@@ -56,7 +52,11 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: "shift+/",
     keywords: ["aide", "clavier", "raccourcis", "help", "shortcuts", "?"],
   },
-];
+] as const satisfies readonly ShortcutDefinition[];
+
+export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
+export type TabId = Exclude<ShortcutId, "refresh" | "help">;
+export type Shortcut = (typeof SHORTCUTS)[number];
 
 const normalize = (text: string) =>
   text
@@ -84,7 +84,7 @@ export function shortcutItems(shortcuts: readonly Shortcut[] = SHORTCUTS): Comma
     id: shortcut.id,
     group: shortcut.group,
     label: shortcut.label,
-    keywords: shortcut.keywords,
+    keywords: [...shortcut.keywords],
     shortcut: shortcut.keys,
   }));
 }
