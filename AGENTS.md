@@ -25,7 +25,11 @@ nix develop --command nsh test
 ```
 
 Un push sur `master` construit l'APK, le DMG et le site web, puis publie la
-release `cockpit-app-v0.4.N`. Le repo est public : aucun secret dans le code.
+release `cockpit-app-v0.4.N`. **Ne pousse pas par défaut** : ces builds
+consomment des minutes GitHub Actions. Garde les petites modifications
+(correctif, réglage d'interface) en local dans l'app packagée et ne pousse que
+sur demande explicite du dirigeant ou pour publier une version validée. Le
+repo est public : aucun secret dans le code.
 
 ## Après un changement
 
