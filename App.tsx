@@ -2,7 +2,6 @@ import {
   createAnimatedValue,
   effect,
   type JSX,
-  keymap,
   lifecycle,
   mount,
   openUrl,
@@ -14,11 +13,12 @@ import {
   View,
   WebView,
 } from "nsh";
-import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
+import { AlertDialog, Button, Command, Dialog, Input, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { rafraichirDocs } from "./Docs";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
+import { bindShortcuts, SHORTCUTS, type ShortcutId, shortcutItems } from "./shortcuts";
 import type {
   AppelProspect,
   Etape,
@@ -37,6 +37,7 @@ const onglet = signal("faire");
 const tire = signal(false);
 const ESPACE_SPINNER = 56;
 const tirage = createAnimatedValue(0);
+const SHORTCUT_ITEMS = shortcutItems();
 
 async function actualiser() {
   if (tire()) return;
@@ -532,6 +533,20 @@ function Connexion() {
 }
 
 function Principal() {
+  const helpOpen = signal(false);
+  const runShortcut = (id: ShortcutId) => {
+    if (id === "refresh") {
+      actualiser();
+      return;
+    }
+    if (id === "help") {
+      helpOpen.set(true);
+      return;
+    }
+    onglet.set(id);
+    helpOpen.set(false);
+  };
+  bindShortcuts(runShortcut);
   const tab = (valeur: string, label: string) => (
     <Tab
       selected={onglet() === valeur}
@@ -614,6 +629,45 @@ function Principal() {
           )}
         </If>
       </View>
+      <Dialog
+        open={helpOpen()}
+        animation="fade"
+        closeOnEscape={false}
+        accessibilityLabel="Raccourcis clavier"
+        backdropStyle={{ backgroundColor: "rgba(0, 0, 0, 0.4)" }}
+        class="overflow-hidden rounded-2xl border border-border bg-background"
+        style={{ margin: "auto", width: 560, maxWidth: "90%", padding: 16, gap: 12 }}
+        onOpenChange={({ open }) => helpOpen.set(open)}
+      >
+        <Command
+          items={SHORTCUT_ITEMS}
+          autoFocus
+          placeholder="Filtrer les raccourcis…"
+          accessibilityLabel="Raccourcis clavier"
+          searchAccessibilityLabel="Filtrer les raccourcis"
+          searchBarClass="rounded-(--radius) border border-border px-3 py-2"
+          searchClass="text-sm text-foreground"
+          listClass="max-h-80"
+          itemClass="group cursor-pointer rounded-(--radius) px-2 py-2 focus:bg-muted"
+          groupClass="px-2 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+          separatorClass="h-px bg-border"
+          header={<Text class="text-base font-semibold text-foreground">Raccourcis clavier</Text>}
+          empty={<Text class="px-2 py-4 text-sm text-muted-foreground">Aucun raccourci trouvé.</Text>}
+          renderItem={(entry) => (
+            <View class="flex-row items-center justify-between gap-4">
+              <Text class="text-sm text-foreground">{entry.label}</Text>
+              <Text class="text-xs text-muted-foreground">{entry.id === "help" ? "?" : entry.shortcutLabel}</Text>
+            </View>
+          )}
+          onCancel={() => helpOpen.set(false)}
+          onSelect={({ id }) => {
+            const shortcut = SHORTCUTS.find((item) => item.id === id);
+            if (!shortcut) return;
+            helpOpen.set(false);
+            if (shortcut.id !== "help") runShortcut(shortcut.id);
+          }}
+        />
+      </Dialog>
     </View>
   );
 }
@@ -639,9 +693,6 @@ function App() {
     if (session()) charger(true);
   });
   demarrerMajs();
-  keymap.bind("mod+r", () => {
-    if (session()) actualiser();
-  });
   chargerJeton().then(() => {
     if (session()) charger();
   });

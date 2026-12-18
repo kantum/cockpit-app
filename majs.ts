@@ -1,11 +1,19 @@
-import { platform, signal } from "nsh";
+import { appInfo, platform, signal } from "nsh";
 import { checkForUpdate, downloadUpdate, installAndRestart, installOnQuit } from "nsh/updater";
 
 export const majPrete = signal<string | null>(null);
 let enCours = false;
 
+// Les builds locaux gardent la version brute de nsh.json (0.1.0, build 1) ;
+// la CI publie les releases en 0.4.N, build 300+N. Sans ce garde, un build
+// local, plus récent que la dernière release, serait remplacé par celle-ci.
+function isLocalBuild(): boolean {
+  const info = appInfo();
+  return info.development || (info.version === "0.1.0" && info.build === 1);
+}
+
 export async function verifierMaj() {
-  if (platform.os !== "macos" || enCours || majPrete()) return;
+  if (platform.os !== "macos" || isLocalBuild() || enCours || majPrete()) return;
   enCours = true;
   try {
     const maj = await checkForUpdate();

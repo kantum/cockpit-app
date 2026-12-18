@@ -26,3 +26,25 @@ nix develop --command nsh test
 
 Un push sur `master` construit l'APK, le DMG et le site web, puis publie la
 release `cockpit-app-v0.4.N`. Le repo est public : aucun secret dans le code.
+
+## Après un changement
+
+- Toujours lancer l'application desktop locale après une modification, même
+  pour un changement web, et la laisser ouverte pour que l'utilisateur teste ;
+  ne l'arrêter que sur demande. Dans l'environnement de l'agent
+  (`launchctl managername` vaut `Background`), `nsh run App.tsx` ne crée pas
+  de fenêtre visible : construire l'app packagée sans Cargo dans le PATH
+  (sinon compilation Rust de ~11 min) puis l'ouvrir :
+  ```sh
+  CLEAN_PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/cargo" ] || echo "$d"; done | paste -sd: -)
+  env PATH="$CLEAN_PATH" nix develop --command nsh package App.tsx --target macos --arch arm64 --sign - -o out
+  open -n "out/Cockpit durot.app"
+  ```
+  Ces builds locaux restent en 0.1.0/build 1 (la CI surcharge en 0.4.N/300+N) :
+  `majs.ts` n'y cherche pas de mise à jour, sinon la dernière release écraserait
+  le code local par une version plus ancienne.
+- Si le changement touche le web ou doit être vérifié dans un navigateur,
+  lancer aussi `nsh run App.tsx --target web --port 8790` et donner le lien
+  `http://127.0.0.1:8790/`. Pour les vraies données, le service local
+  `kantum/agence/cockpit/api` doit tourner (`npm run dev`, sans Access sur
+  `localhost:8787`).
