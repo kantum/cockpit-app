@@ -304,19 +304,36 @@ function parPriorite<T extends { consigne?: ConsigneItem | null }>(items: T[]): 
   return [...items].sort((a, b) => Number(dejaRepondu(a)) - Number(dejaRepondu(b)));
 }
 
-function Details(props: { children: JSX.Element }) {
+function Apercu(props: { texte?: string | null; n?: number }) {
   const ouvert = signal(false);
+  const n = () => props.n ?? 160;
+  const long = () => (props.texte ?? "").length > n();
   return (
-    <View class="gap-2">
-      <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer self-start py-1">
-        <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Masquer les détails" : "Détails"}</Text>
-      </Button>
-      {ouvert() ? props.children : null}
+    <View class="gap-1">
+      <Text class="text-sm text-foreground">
+        {ouvert() || !long() ? (props.texte ?? "") : extrait(props.texte, n())}
+      </Text>
+      {long() ? (
+        <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer self-start py-1">
+          <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Réduire" : "Voir le contexte"}</Text>
+        </Button>
+      ) : null}
     </View>
   );
 }
 
-function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeholder: string }) {
+type ActionReponse = {
+  label: string;
+  ton?: "principal" | "danger" | "neutre";
+  onPress: (texte: string) => unknown;
+};
+
+function Reponse(props: {
+  cible: string;
+  consigne?: ConsigneItem | null;
+  placeholder: string;
+  actions?: ActionReponse[];
+}) {
   const texte = signal("");
   const envoyer = async () => {
     const t = texte().trim();
@@ -343,33 +360,68 @@ function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeh
         autoCapitalize="sentences"
         class="h-20 rounded-(--radius) border border-border px-3 py-2 text-sm text-foreground"
       />
-      <Bouton label="Envoyer" onPress={envoyer} />
+      <View class="flex-row flex-wrap gap-2">
+        <Bouton label="Envoyer à l'agent" onPress={envoyer} />
+      </View>
       {derniere()?.statut === "traitée" ? (
         <Text class="text-xs text-muted-foreground">
           {`Traitée${derniere()?.traitement ? ` : ${derniere()?.traitement}` : ""}`}
         </Text>
       ) : null}
+      {props.actions?.length ? (
+        <View class="flex-row flex-wrap gap-2">
+          <Each of={props.actions} key={(a) => a.label}>
+            {(a) => (
+              <Bouton
+                label={a().label}
+                ton={a().ton}
+                onPress={() => {
+                  void a().onPress(texte().trim());
+                }}
+              />
+            )}
+          </Each>
+        </View>
+      ) : null}
     </View>
   );
 }
 
+const RESULTATS_APPEL: { id: string; label: string; ton?: "danger" | "neutre" }[] = [
+  { id: "email", label: "Email obtenu", ton: "neutre" },
+  { id: "whatsapp", label: "Démo envoyée (WhatsApp)", ton: "neutre" },
+  { id: "interesse", label: "Intéressé", ton: "neutre" },
+  { id: "rappeler", label: "À rappeler", ton: "neutre" },
+  { id: "messagerie", label: "Messagerie", ton: "neutre" },
+  { id: "pas-interesse", label: "Pas intéressé", ton: "neutre" },
+  { id: "stop", label: "Ne plus contacter", ton: "danger" },
+];
+
 function Appel(props: { a: AppelProspect }) {
+  const noter = async (resultat: string, texte: string) => {
+    const corps: { resultat: string; email?: string; note?: string } = { resultat };
+    if (resultat === "email") corps.email = texte;
+    else if (texte) corps.note = texte;
+    await agir(`/api/appels/${props.a.slug}`, corps);
+  };
+  const actions: ActionReponse[] = RESULTATS_APPEL.map((r) => ({
+    label: r.label,
+    ton: r.ton,
+    onPress: (texte) => noter(r.id, texte),
+  }));
   return (
     <Carte>
       <Text class="font-semibold text-foreground">{props.a.nom}</Text>
       <Discret texte={[props.a.metier, props.a.ville, props.a.telephone].filter(Boolean).join(" · ")} />
-      <Consigne
+      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
+      <Parcours p={props.a} />
+      <Liens liens={props.a.liens} />
+      <Reponse
         cible={`appel:${props.a.slug}`}
         consigne={props.a.consigne}
-        placeholder="Ce qui s'est passé, ou quand rappeler / ce qu'il faut faire…"
+        placeholder="Écris ce qui s'est passé, l'email obtenu, ou quand rappeler…"
+        actions={actions}
       />
-      <Details>
-        <View class="gap-2">
-          <Parcours p={props.a} />
-          <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
-          <Liens liens={props.a.liens} />
-        </View>
-      </Details>
     </Carte>
   );
 }
@@ -389,34 +441,27 @@ function AFaire() {
           <Carte>
             <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
             <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
-            <Text class="text-sm text-foreground">{extrait(e().corps, 160)}</Text>
-            <Consigne
+            <Apercu texte={e().corps} />
+            <Reponse
               cible={`email:${e().fichier}`}
               consigne={e().consigne}
               placeholder="Ce qu'il faut changer dans cet email, ou pourquoi le garder / le refuser…"
+              actions={[
+                {
+                  label: "Valider",
+                  onPress: async () =>
+                    (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) &&
+                    agir(`/api/emails/${e().fichier}`, { decision: "valider" }),
+                },
+                {
+                  label: "Refuser",
+                  ton: "danger",
+                  onPress: async () =>
+                    (await confirmer("Refuser cet email ?")) &&
+                    agir(`/api/emails/${e().fichier}`, { decision: "refuser" }),
+                },
+              ]}
             />
-            <Details>
-              <View class="gap-2">
-                <Text class="text-sm text-foreground">{e().corps ?? ""}</Text>
-                <View class="flex-row gap-2">
-                  <Bouton
-                    label="Valider"
-                    onPress={async () =>
-                      (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) &&
-                      agir(`/api/emails/${e().fichier}`, { decision: "valider" })
-                    }
-                  />
-                  <Bouton
-                    label="Refuser"
-                    ton="danger"
-                    onPress={async () =>
-                      (await confirmer("Refuser cet email ?")) &&
-                      agir(`/api/emails/${e().fichier}`, { decision: "refuser" })
-                    }
-                  />
-                </View>
-              </View>
-            </Details>
           </Carte>
         )}
       </Each>
@@ -427,22 +472,19 @@ function AFaire() {
           <Carte>
             <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
             <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
-            <Text class="text-sm text-foreground">{extrait(r().texte, 160)}</Text>
-            <Consigne
+            <Apercu texte={r().texte} />
+            <Reponse
               cible={`reponse:${r().fichier}`}
               consigne={r().consigne}
               placeholder="Ce que tu veux répondre, ou comment traiter ce message…"
+              actions={[
+                {
+                  label: "Marquer comme traitée",
+                  ton: "neutre",
+                  onPress: () => agir(`/api/reponses/${r().fichier}`, {}),
+                },
+              ]}
             />
-            <Details>
-              <View class="gap-2">
-                <Text class="text-sm text-foreground">{r().texte ?? ""}</Text>
-                <Bouton
-                  label="Marquer comme traitée"
-                  ton="neutre"
-                  onPress={() => agir(`/api/reponses/${r().fichier}`, {})}
-                />
-              </View>
-            </Details>
           </Carte>
         )}
       </Each>
@@ -452,34 +494,27 @@ function AFaire() {
         {(d) => (
           <Carte>
             <Text class="font-semibold text-foreground">{d().titre}</Text>
-            <Text class="text-sm text-foreground">{extrait(d().texte, 160)}</Text>
-            <Consigne
+            <Apercu texte={d().texte} />
+            <Reponse
               cible={`demande:${d().fichier}`}
               consigne={d().consigne}
               placeholder="Ta décision et pourquoi, ou ce qu'il faut regarder avant de trancher…"
+              actions={[
+                {
+                  label: "Valider",
+                  onPress: async () =>
+                    (await confirmer(`Valider : ${d().titre} ?`)) &&
+                    agir(`/api/demandes/${d().fichier}`, { decision: "validée" }),
+                },
+                {
+                  label: "Refuser",
+                  ton: "danger",
+                  onPress: async () =>
+                    (await confirmer(`Refuser : ${d().titre} ?`)) &&
+                    agir(`/api/demandes/${d().fichier}`, { decision: "refusée" }),
+                },
+              ]}
             />
-            <Details>
-              <View class="gap-2">
-                <Text class="text-sm text-foreground">{d().texte ?? ""}</Text>
-                <View class="flex-row gap-2">
-                  <Bouton
-                    label="Valider"
-                    onPress={async () =>
-                      (await confirmer(`Valider : ${d().titre} ?`)) &&
-                      agir(`/api/demandes/${d().fichier}`, { decision: "validée" })
-                    }
-                  />
-                  <Bouton
-                    label="Refuser"
-                    ton="danger"
-                    onPress={async () =>
-                      (await confirmer(`Refuser : ${d().titre} ?`)) &&
-                      agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })
-                    }
-                  />
-                </View>
-              </View>
-            </Details>
           </Carte>
         )}
       </Each>
@@ -490,18 +525,14 @@ function AFaire() {
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
             <Discret texte={[p().statut, p().ville, p().prochaine_action].filter(Boolean).join(" · ")} />
-            <Consigne
+            <Fiche slug={p().slug} apercu={p().motif} />
+            <Parcours p={p()} />
+            <Liens liens={p().liens} />
+            <Reponse
               cible={`relance:${p().slug}`}
               consigne={p().consigne}
               placeholder="Ce qu'il faut faire de cette relance, ou quand la reprendre…"
             />
-            <Details>
-              <View class="gap-2">
-                <Parcours p={p()} />
-                <Fiche slug={p().slug} apercu={p().motif} />
-                <Liens liens={p().liens} />
-              </View>
-            </Details>
           </Carte>
         )}
       </Each>
