@@ -1,0 +1,16 @@
+{
+  // Site web de l'app (nsh package --target web), publié par le job web de
+  // .github/workflows/app.yml. Worker interne : ni route ni workers.dev ; le
+  // Worker du service (kantum/agence, cockpit/api) le sert sur
+  // https://cockpit.durot.co/ via la liaison de service WEB, derrière
+  // Cloudflare Access. Le dossier est produit par `nsh package ... -o out`.
+  "name": "cockpit-app-web",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./out/Cockpit durot",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

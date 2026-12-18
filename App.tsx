@@ -1,14 +1,14 @@
-// Cockpit durot : l'app du dirigeant (Android, Mac), cliente du service
-// cockpit.durot.co. Elle montre ce qu'il y a à faire (appels, emails à
-// valider, réponses, demandes), les prospects, les workflows et les documents
-// du repo, et applique les décisions par le service, qui les commite dans
-// kantum/agence.
+// Cockpit durot : l'app du dirigeant (Android, Mac, web sur
+// https://cockpit.durot.co), cliente du service cockpit.durot.co. Elle montre
+// ce qu'il y a à faire (appels, emails à valider, réponses, demandes), les
+// prospects, les workflows et les documents du repo, et applique les décisions
+// par le service, qui les commite dans kantum/agence.
 
 import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, UrlScheme, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
 import { badge, demarrerNotifications } from "./notifications";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
-import { appel, chargerJeton, enregistrerJeton, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
+import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { rafraichirDocs } from "./Docs";
 
 const etat = signal<any>(null);
@@ -495,12 +495,15 @@ function Principal() {
 }
 
 function App() {
+  // Sur le web, la page n'est servie qu'après la connexion Cloudflare Access :
+  // la session existe sans jeton dans l'app.
+  const session = () => estWeb || !!jeton();
   // Revenir dans l'app (depuis l'arrière-plan) recharge l'état.
   let etaitActive = true;
   effect(() => {
     const active = lifecycle() === "active";
     if (active && !etaitActive) {
-      if (jeton()) charger(true);
+      if (session()) charger(true);
       verifierMaj();
     }
     etaitActive = active;
@@ -510,16 +513,16 @@ function App() {
   UrlScheme.on("open", ({ url }) => {
     const cible = url.replace(/^cockpit-durot:\/*/, "").split(/[/?#]/)[0];
     onglet.set(["prospects", "workflows", "docs"].includes(cible) ? cible : "faire");
-    if (jeton()) charger(true);
+    if (session()) charger(true);
   });
   // Cmd+R (Ctrl+R ailleurs) recharge, comme un navigateur.
   demarrerMajs();
-  keymap.bind("mod+r", () => { if (jeton()) actualiser(); });
-  chargerJeton().then(() => { if (jeton()) charger(); });
+  keymap.bind("mod+r", () => { if (session()) actualiser(); });
+  chargerJeton().then(() => { if (session()) charger(); });
   return (
     <If when={pret()} else={<View class="flex-1 bg-background" />}>
       {() => (
-        <If when={jeton()} else={<Connexion />}>
+        <If when={session()} else={<Connexion />}>
           {() => <Principal />}
         </If>
       )}

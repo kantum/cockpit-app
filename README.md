@@ -1,6 +1,7 @@
 # Cockpit durot (app)
 
-Interface du cockpit de l'agence durot pour Android et Mac, écrite en TSX avec
+Interface du cockpit de l'agence durot pour Android, Mac et le web
+(https://cockpit.durot.co/), écrite en TSX avec
 [Native Shell](https://nsh.dev) (essai). Elle parle au service du cockpit
 (https://cockpit.durot.co, code dans le repo privé `kantum/agence`, dossier
 `cockpit/api`), derrière Cloudflare Access : sans compte autorisé, l'app ne
@@ -11,12 +12,17 @@ minutes macOS comptent dix fois sur un repo privé). Rien du CRM n'y est.
 
 ## Installer
 
-Chaque push sur `master` (hors fichiers Markdown) publie une release
+Chaque push sur `master` (hors fichiers Markdown) publie le site web sur le
+Worker interne `cockpit-app-web` (servi sur https://cockpit.durot.co/ par le
+Worker du service, même origine, derrière Cloudflare Access) et une release
 `cockpit-app-v0.4.N` de ce repo, avec `cockpit-durot.apk`, `cockpit-durot.dmg`
 et les fichiers de mise à jour Mac (workflow `.github/workflows/app.yml`).
 Les versions 0.1.N et 0.2.N étaient publiées depuis `kantum/agence` ou ce repo ;
 0.4.N reprend au-dessus avec un `versionCode` Android supérieur.
 
+- **Web** : ouvrir https://cockpit.durot.co/ ; Cloudflare Access demande
+  l'email puis le code reçu par email (même application que l'API). Le site
+  est mis à jour à chaque push sur `master`.
 - **Android, avec Obtainium** : ajouter l'app avec l'URL
   `https://github.com/kantum/cockpit-app` (aucun jeton nécessaire). Filtre
   d'APK : `cockpit-durot`.
@@ -35,11 +41,18 @@ Les versions 0.1.N et 0.2.N étaient publiées depuis `kantum/agence` ou ce repo
 
 ## Connexion
 
-Au premier lancement, l'app ouvre la page Cloudflare Access
+Au premier lancement sur Android ou Mac, l'app ouvre la page Cloudflare Access
 (durot.cloudflareaccess.com) dans une vue web : email, puis code reçu par
 email. La page `/connexion-app` du service rend alors le jeton Access à l'app,
 qui le garde et l'envoie dans l'en-tête `cf-access-token`. Le jeton dure la
 session Access (30 jours) ; à son expiration l'app redemande la connexion.
+
+Sur le web, la page elle-même est protégée par la même application Cloudflare
+Access : Access affiche sa page de connexion avant de charger l'app, puis le
+cookie de session authentifie les appels `/api/…` sur la même origine. Aucun
+jeton n'est manipulé par l'app ; à l'expiration de la session, l'app recharge
+la page et Access redemande la connexion. « Déconnexion » passe par
+`/cdn-cgi/access/logout`.
 
 ## Docs
 
@@ -79,13 +92,47 @@ télécharge par tout le monde : les clés se créent dans `kantum/agence`) :
   toutes les versions Android. Une autre clé, et Android refuse la mise à
   jour : il faudrait désinstaller l'app.
 - `NSH_MAJ_CLE` : la clé qui signe le manifeste des mises à jour Mac.
+- `CLOUDFLARE_API_TOKEN` et `CLOUDFLARE_ACCOUNT_ID` : déploiement du Worker
+  `cockpit-app-web` (jeton avec Workers Scripts: Edit sur le compte du
+  cockpit).
 
 Le workflow s'arrête tout de suite s'il en manque un.
 
 ## Développer
 
+`nsh` vient du flake Nix, en local (devShell + direnv) comme dans la CI
+(`nix develop --command` dans `.github/workflows/app.yml`) : `direnv allow`
+(ou `nix develop`) charge `nsh` 0.9.0 avec ses runtimes, `jq` et `wrangler`.
+`nsh component add` écrit son runtime à côté de son binaire, impossible dans
+le store Nix en lecture seule : le flake déplie donc les archives des
+composants à la construction (`componentSources` et `nshComponentsFor` dans
+`flake.nix`) — web, android, et macos-linker sur macOS.
+
 ```sh
 nsh run App.tsx                 # fenêtre sur ce poste
+nsh run App.tsx --target web    # dev server web dans le navigateur (rechargement à chaud)
 nsh run App.tsx --target android
 nsh check App.tsx               # types
+nsh test                        # tests (documents.test.ts, etc.)
+nsh package App.tsx --target web -o out   # construit le site web
+wrangler deploy --config wrangler.web.jsonc  # redéploie le Worker web à la main
 ```
+
+### Tester le web en local
+
+Le site web appelle `/api/…` sur la même origine en production. En local,
+`nsh run App.tsx --target web` sert la page sur `http://127.0.0.1:8790/` et
+l'app appelle le service local sans Access sur `http://localhost:8787` :
+
+```sh
+cd ~/git/agence/cockpit/api
+npm run dev      # wrangler dev sur localhost:8787 (DEV_SANS_ACCESS, CORS localhost)
+# avec AGENCE_GITHUB_TOKEN=… dans cockpit/api/.dev.vars pour les vraies données
+cd ~/git/cockpit-app
+nsh run App.tsx --target web
+```
+
+Sans jeton GitHub, l'écran se rend quand même (le service local répond mais
+l'API du cockpit affiche l'erreur GitHub). Avec le jeton, les données sont
+celles du vrai repo et une action engage un vrai commit dans `kantum/agence`,
+comme en production.

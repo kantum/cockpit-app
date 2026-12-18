@@ -1,17 +1,23 @@
-# Construit l'APK Android et le DMG Mac, et les publie dans une release
-# « cockpit-app-v0.4.N » de ce repo (Obtainium suit ces releases sur Android ;
-# l'app Mac se met à jour seule depuis le manifeste signé joint à la release).
+# Construit l'APK Android et le DMG Mac, publie le site web sur le Worker
+# interne « cockpit-app-web » (servi sur https://cockpit.durot.co/ par le
+# Worker du service via la liaison WEB), et publie l'APK et le DMG dans une
+# release « cockpit-app-v0.4.N » de ce repo (Obtainium suit ces releases sur
+# Android ; l'app Mac se met à jour seule depuis le manifeste signé joint à la
+# release).
 #
 # Le repo est public pour que les runners Mac soient gratuits. Rien de secret
-# n'y est écrit : les clés de signature sont des secrets du repo, masqués dans
-# les journaux, et ne sont jamais déposées en artefact (ici, tout le monde
-# pourrait les télécharger). Elles se créent dans le repo privé kantum/agence.
+# n'y est écrit : les clés de signature et le jeton Cloudflare sont des secrets
+# du repo, masqués dans les journaux, et ne sont jamais déposés en artefact
+# (ici, tout le monde pourrait les télécharger). Les clés se créent dans le
+# repo privé kantum/agence.
 #
 # Secrets :
 # - ANDROID_KEYSTORE_B64, ANDROID_KEYSTORE_PASSWORD : la clé qui signe toutes
 #   les versions Android (une autre clé = Android refuse la mise à jour).
 # - NSH_MAJ_CLE : la clé qui signe le manifeste des mises à jour Mac ; la
 #   partie publique est dans nsh.json (updater.publicKey).
+# - CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID : déploiement du Worker
+#   cockpit-app-web (le jeton doit avoir Workers Scripts: Edit sur le compte).
 
 name: App
 
@@ -29,9 +35,6 @@ concurrency:
   group: app
   cancel-in-progress: false
 
-env:
-  NSH_VERSION: v0.9.0
-
 jobs:
   version:
     runs-on: ubuntu-latest
@@ -44,22 +47,25 @@ jobs:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           CLE: ${{ secrets.NSH_MAJ_CLE }}
+          CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           manque=""
           [ -n "$KEYSTORE_B64" ] || manque="$manque ANDROID_KEYSTORE_B64"
           [ -n "$KEYSTORE_PASSWORD" ] || manque="$manque ANDROID_KEYSTORE_PASSWORD"
           [ -n "$CLE" ] || manque="$manque NSH_MAJ_CLE"
+          [ -n "$CF_TOKEN" ] || manque="$manque CLOUDFLARE_API_TOKEN"
+          [ -n "$CF_ACCOUNT" ] || manque="$manque CLOUDFLARE_ACCOUNT_ID"
           if [ -n "$manque" ]; then
             echo "::error::Secrets manquants dans ce repo :$manque"
             exit 1
           fi
       - uses: actions/checkout@v7
-      - name: Installer nsh
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: nixbuild/nix-quick-install-action@v36
       - name: Vérifier le code
-        run: nsh check App.tsx
+        run: nix develop --command nsh check App.tsx
+      - name: Lancer les tests
+        run: nix develop --command nsh test
       # 0.4.N, build 300+N : au-dessus des 0.2.x publiques (build 106) et de la
       # 0.3.1 publiée par erreur dans le repo privé (build 101).
       - id: v
@@ -72,10 +78,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Installer nsh
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: nixbuild/nix-quick-install-action@v36
       - name: SDK Android
         run: |
           echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
@@ -96,7 +99,7 @@ jobs:
             '.version = $v | .build = $b' nsh.json > nsh.tmp && mv nsh.tmp nsh.json
       - name: Construire l'APK
         run: |
-          nsh package App.tsx --target android --app-version "${{ needs.version.outputs.version }}" \
+          nix develop --command nsh package App.tsx --target android --app-version "${{ needs.version.outputs.version }}" \
             --build "${{ needs.version.outputs.build }}" --keystore "$RUNNER_TEMP/cle/cockpit.jks" --key-alias cockpit -o out
           mv out/*.apk cockpit-durot.apk
           rm -f "$RUNNER_TEMP/cle/cockpit.jks"
@@ -110,20 +113,17 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Installer nsh
-        run: |
-          curl -fsSL https://nsh.dev/install.sh | sh
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      # nsh relie à chaque build un exécutable allégé (les seules parties de
-      # nsh/base importées) : le cache garde ce travail tant que la version de
-      # nsh et les imports ne changent pas.
+      - uses: nixbuild/nix-quick-install-action@v36
+      # nsh vient du flake (comme en local) : ses composants, dont
+      # macos-linker, sont dans la distribution Nix. nsh relie à chaque build
+      # un exécutable allégé (les seules parties de nsh/base importées) : le
+      # cache garde .nsh tant que la version de nsh et les imports ne changent
+      # pas.
       - uses: actions/cache@v6
         with:
-          path: |
-            .nsh
-            ~/.nsh/runtime/macos-linker
-          key: nsh-macos-${{ env.NSH_VERSION }}-${{ hashFiles('**/*.tsx', '**/*.ts') }}
-          restore-keys: nsh-macos-${{ env.NSH_VERSION }}-
+          path: .nsh
+          key: nsh-macos-${{ hashFiles('flake.nix', 'flake.lock', '**/*.tsx', '**/*.ts') }}
+          restore-keys: nsh-macos-
       # La version va aussi dans nsh.json : nsh update-manifest la lit là.
       - name: Version dans nsh.json
         run: |
@@ -138,7 +138,7 @@ jobs:
         run: |
           PATH=$(printf '%s\n' "$PATH" | tr ':' '\n' | while read -r d; do [ -x "$d/cargo" ] || echo "$d"; done | paste -sd: -)
           if command -v cargo; then echo "Cargo est encore dans le PATH" >&2; exit 1; fi
-          nsh package App.tsx --target macos --arch arm64 --app-version "${{ needs.version.outputs.version }}" \
+          nix develop --command nsh package App.tsx --target macos --arch arm64 --app-version "${{ needs.version.outputs.version }}" \
             --build "${{ needs.version.outputs.build }}" --sign - -o out
       - name: Manifeste de mise à jour
         env:
@@ -147,7 +147,7 @@ jobs:
         run: |
           mkdir -p maj
           printf %s "$CLE" > "$RUNNER_TEMP/maj.secret"
-          nsh update-manifest out/*.tar.gz --key "$RUNNER_TEMP/maj.secret" \
+          nix develop --command nsh update-manifest out/*.tar.gz --key "$RUNNER_TEMP/maj.secret" \
             --base-url "https://cockpit.durot.co/mises-a-jour/cockpit-app-v$VERSION" -o maj
           rm "$RUNNER_TEMP/maj.secret"
           cp out/*.tar.gz maj/
@@ -165,8 +165,23 @@ jobs:
             cockpit-durot.dmg
             maj/
 
+  web:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: nixbuild/nix-quick-install-action@v36
+      - name: Construire le site web
+        run: nix develop --command nsh package App.tsx --target web -o out
+      - name: Déployer le site web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: nix develop --command wrangler deploy --config wrangler.web.jsonc --message "${GITHUB_SHA::7}"
+
   release:
-    needs: [version, android, macos]
+    needs: [version, android, macos, web]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8

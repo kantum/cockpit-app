@@ -1,3 +1,7 @@
 .nsh/
+.direnv/
 target/
 out/
+.wrangler/
+/result
+/result-*
