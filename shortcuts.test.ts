@@ -21,6 +21,13 @@ describe("shortcuts", () => {
     expect(items.every((item) => item.label.length > 0 && (item.keywords?.length ?? 0) > 0)).toBe(true);
   });
 
+  test("la recherche globale s'ouvre avec mod+k", () => {
+    const search = SHORTCUTS.find((shortcut) => shortcut.id === "search");
+    expect(search?.keys).toBe("mod+k");
+    expect(search?.label).toBe("Rechercher partout");
+    expect(filterShortcuts("cmd+k").map((shortcut) => shortcut.id)).toEqual(["search"]);
+  });
+
   test("filtre les raccourcis sans tenir compte des accents ni des espaces", () => {
     expect(filterShortcuts("  PROS ").map((shortcut) => shortcut.id)).toEqual(["prospects"]);
     expect(filterShortcuts("a faire").map((shortcut) => shortcut.id)).toEqual(["faire"]);

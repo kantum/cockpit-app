@@ -53,7 +53,7 @@ async function chargerDocument(chemin: string, force = false) {
   }
 }
 
-function ouvrirDocument(chemin: string) {
+export function ouvrirDocument(chemin: string) {
   ouvert.set(chemin);
   chargerDocument(chemin);
 }

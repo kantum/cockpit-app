@@ -16,9 +16,11 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
-import Docs, { rafraichirDocs } from "./Docs";
+import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
+import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
+import { SEARCH_FILTERS, type SearchFilter, type SearchResult, searchAll, searchItems, stepResult } from "./search";
 import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
 import type {
   AppelProspect,
@@ -36,6 +38,9 @@ const erreur = signal<string | null>(null);
 const occupe = signal(false);
 const onglet = signal("faire");
 const tire = signal(false);
+const searchDocsIndex = signal<Doc[] | null>(null);
+const searchDocsLoading = signal(false);
+const searchDocsError = signal<string | null>(null);
 const ESPACE_SPINNER = 56;
 const tirage = createAnimatedValue(0);
 
@@ -43,7 +48,9 @@ async function actualiser() {
   if (tire()) return;
   tire.set(true);
   try {
-    await Promise.all([charger(), onglet() === "docs" ? rafraichirDocs() : Promise.resolve()]);
+    const docs = onglet() === "docs" ? rafraichirDocs() : Promise.resolve(viderCacheDocs());
+    await Promise.all([charger(), docs]);
+    searchDocsIndex.set(null);
   } finally {
     tire.set(false);
   }
@@ -536,7 +543,13 @@ function Principal() {
   const helpOpen = signal(false);
   const shortcutQuery = signal("");
   const shortcutHighlighted = signal<string | null>(null);
+  const searchOpen = signal(false);
+  const searchQuery = signal("");
+  const searchFilter = signal<SearchFilter>("all");
+  const searchHighlighted = signal<string | null>(null);
+  const searchResults = signal<SearchResult[]>([]);
   let palette: CommandRef | undefined;
+  let searchPalette: CommandRef | undefined;
 
   const visibleShortcuts = () => filterShortcuts(shortcutQuery());
   const moveShortcut = (delta: 1 | -1) => {
@@ -545,6 +558,18 @@ function Principal() {
     shortcutHighlighted.set(next.id);
     palette?.highlight(next.id);
   };
+  const visibleResults = () => searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], searchQuery(), searchFilter());
+  const firstResult = (query = searchQuery(), filter = searchFilter()) =>
+    searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], query, filter)[0] ?? null;
+  const moveSearchResult = (delta: 1 | -1) => {
+    const next = stepResult(searchResults(), searchHighlighted(), delta);
+    if (!next) return;
+    searchHighlighted.set(next.id);
+    searchPalette?.highlight(next.id);
+  };
+  effect(() => {
+    searchResults.set(visibleResults());
+  });
   effect(() => {
     if (!helpOpen()) return;
     // Command only binds Up/Down; keep Emacs navigation working in its field.
@@ -563,13 +588,82 @@ function Principal() {
       unbindPrevious();
     };
   });
+  effect(() => {
+    if (!searchOpen()) return;
+    const unbindNext = keymap.bind("ctrl+n", () => moveSearchResult(1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindPrevious = keymap.bind("ctrl+p", () => moveSearchResult(-1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    return () => {
+      unbindNext();
+      unbindPrevious();
+    };
+  });
+
+  const loadSearchDocs = async () => {
+    if (searchDocsLoading()) return;
+    searchDocsLoading.set(true);
+    searchDocsError.set(null);
+    try {
+      searchDocsIndex.set(await chargerTousDocs());
+    } catch (e) {
+      if (!(e instanceof NonConnecte)) searchDocsError.set(String((e as Error)?.message ?? e));
+    } finally {
+      searchDocsLoading.set(false);
+    }
+  };
+  const openSearch = () => {
+    helpOpen.set(false);
+    searchQuery.set("");
+    searchFilter.set("all");
+    searchHighlighted.set(null);
+    searchOpen.set(true);
+    if (searchDocsIndex() === null && !searchDocsLoading()) void loadSearchDocs();
+  };
+  const selectFilter = (filter: SearchFilter) => {
+    searchFilter.set(filter);
+    const first = firstResult(searchQuery(), filter);
+    searchHighlighted.set(first?.id ?? null);
+  };
+  const openSearchResult = (id: string) => {
+    const result = searchResults().find((item) => item.id === id);
+    if (!result) return;
+    searchOpen.set(false);
+    if (result.target.kind === "doc") {
+      onglet.set("docs");
+      ouvrirDocument(result.target.path);
+    } else {
+      onglet.set("prospects");
+    }
+  };
+  const searchFooter = () => {
+    const count = searchResults().length;
+    const noun = searchQuery().trim() ? "résultat" : "élément";
+    const scope =
+      searchFilter() === "all"
+        ? ""
+        : ` · ${SEARCH_FILTERS.find((filter) => filter.id === searchFilter())?.label ?? ""}`;
+    return `${count} ${noun}${count > 1 ? "s" : ""}${scope} · Entrée ouvrir · Échap fermer`;
+  };
 
   const runShortcut = (id: ShortcutId) => {
     if (id === "refresh") {
       actualiser();
       return;
     }
+    if (id === "search") {
+      if (searchOpen()) searchOpen.set(false);
+      else openSearch();
+      return;
+    }
     if (id === "help") {
+      searchOpen.set(false);
       const first = filterShortcuts("")[0];
       shortcutQuery.set("");
       shortcutHighlighted.set(first?.id ?? null);
@@ -579,6 +673,7 @@ function Principal() {
     }
     onglet.set(id);
     helpOpen.set(false);
+    searchOpen.set(false);
   };
   bindShortcuts(runShortcut);
   const tab = (valeur: string, label: string) => (
@@ -626,15 +721,18 @@ function Principal() {
       </View>
       <View class="absolute top-0 left-0 right-0 border-b border-border/60 bg-background/80 backdrop-blur-xl pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-3">
         <View class="flex-row items-center justify-between gap-2 px-4 pt-3">
-          <View>
+          <View class="flex-1">
             <Text class="text-xl font-semibold text-foreground">Cockpit durot</Text>
             <Discret texte={occupe() ? "Chargement…" : etat()?.date ? `État du ${etat()?.date}` : ""} />
           </View>
-          <Bouton
-            label="Déconnexion"
-            ton="neutre"
-            onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()}
-          />
+          <View class="flex-row items-center gap-2">
+            <Bouton label="Rechercher" ton="neutre" onPress={openSearch} />
+            <Bouton
+              label="Déconnexion"
+              ton="neutre"
+              onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()}
+            />
+          </View>
         </View>
         <View class="px-4 pt-3">
           <Tabs
@@ -711,6 +809,106 @@ function Principal() {
             helpOpen.set(false);
             if (shortcut.id !== "help") runShortcut(shortcut.id);
           }}
+        />
+      </Dialog>
+      <Dialog
+        open={searchOpen()}
+        animation="fade"
+        closeOnEscape={false}
+        accessibilityLabel="Recherche"
+        backdropStyle={{ backgroundColor: "rgba(0, 0, 0, 0.4)" }}
+        class="overflow-hidden rounded-2xl border border-border bg-background"
+        style={{ margin: "auto", width: 640, maxWidth: "92%", padding: 16, gap: 12 }}
+        onOpenChange={({ open }) => searchOpen.set(open)}
+      >
+        <Command
+          ref={(ref) => {
+            searchPalette = ref;
+          }}
+          items={searchItems(searchResults())}
+          query={searchQuery()}
+          filterable={false}
+          loading={searchDocsLoading() && searchDocsIndex() === null}
+          autoFocus
+          placeholder={
+            searchFilter() === "doc"
+              ? "Rechercher dans les docs…"
+              : searchFilter() === "prospect"
+                ? "Rechercher un prospect…"
+                : "Rechercher partout…"
+          }
+          accessibilityLabel="Résultats de recherche"
+          searchAccessibilityLabel="Rechercher partout"
+          searchBarClass="rounded-(--radius) border border-border px-3 py-2"
+          searchClass="text-sm text-foreground"
+          listClass="max-h-96"
+          itemClass="group cursor-pointer rounded-(--radius) px-2 py-2 focus:bg-muted"
+          groupClass="px-2 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+          separatorClass="h-px bg-border"
+          header={
+            <View class="gap-2">
+              <Text class="text-base font-semibold text-foreground">Rechercher partout</Text>
+              <View class="flex-row flex-wrap gap-1">
+                <Each of={SEARCH_FILTERS} key={(filter) => filter.id}>
+                  {(filter) => (
+                    <Button
+                      onPress={() => selectFilter(filter().id)}
+                      selected={searchFilter() === filter().id}
+                      accessibilityLabel={`Filtrer : ${filter().label}`}
+                      class={`cursor-pointer rounded-(--radius) px-2.5 py-1 ${
+                        searchFilter() === filter().id ? "bg-blue-600" : "bg-muted"
+                      }`}
+                    >
+                      <Text
+                        class={`text-xs font-medium ${
+                          searchFilter() === filter().id ? "text-white" : "text-foreground"
+                        }`}
+                      >
+                        {filter().label}
+                      </Text>
+                    </Button>
+                  )}
+                </Each>
+              </View>
+            </View>
+          }
+          footer={
+            <View class="gap-1">
+              {searchDocsError() ? <Text class="text-xs text-red-700">{searchDocsError()}</Text> : null}
+              <Text class="text-xs text-muted-foreground">{searchFooter()}</Text>
+            </View>
+          }
+          empty={
+            <Text class="px-2 py-4 text-sm text-muted-foreground">
+              {searchDocsLoading() && searchDocsIndex() === null
+                ? "Chargement des documents…"
+                : searchQuery().trim()
+                  ? "Aucun résultat."
+                  : "Tapez pour rechercher dans les docs et les prospects."}
+            </Text>
+          }
+          renderItem={(entry) => {
+            const result = searchResults().find((item) => item.id === entry.id);
+            return result ? (
+              <View class="gap-0.5">
+                <View class="flex-row items-center justify-between gap-2">
+                  <Text class="text-sm font-medium text-foreground">{result.label}</Text>
+                  <Text class="max-w-[45%] truncate text-xs text-muted-foreground">{result.sublabel}</Text>
+                </View>
+                {result.snippet ? <Text class="text-xs text-muted-foreground">{result.snippet}</Text> : null}
+              </View>
+            ) : (
+              <Text class="text-sm text-foreground">{entry.label}</Text>
+            );
+          }}
+          onQueryChange={({ query }) => {
+            searchQuery.set(query);
+            const first = firstResult(query, searchFilter());
+            searchHighlighted.set(first?.id ?? null);
+          }}
+          onHighlightChange={({ highlighted }) => searchHighlighted.set(highlighted)}
+          onCancel={() => searchOpen.set(false)}
+          onSelect={({ id }) => openSearchResult(id)}
         />
       </Dialog>
     </View>

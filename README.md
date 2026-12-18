@@ -62,9 +62,14 @@ L'onglet Docs lit les documents Markdown du repo privé `kantum/agence`
 tableaux, blocs de code, liens cliquables et recherche. Sur Mac, quand le
 dépôt est présent dans `~/git/agence`, les fichiers sont lus directement sur
 le disque ; sur Android (ou sans dépôt local), ils passent par l'API du
-service (`/api/docs` et `/api/docs/fichier`). Quelle que soit la source, la
-route reste protégée par Cloudflare Access : l'app ne contient aucune donnée
-du CRM.
+service (`/api/docs`, `/api/docs/fichier` et `/api/docs/contenus`). Quelle que
+soit la source, la route reste protégée par Cloudflare Access : l'app ne
+contient aucune donnée du CRM.
+
+`Cmd+K` (`Ctrl+K` ailleurs) ou le bouton « Rechercher » ouvre la recherche
+globale : contenu des documents et fiches prospects, avec un filtre par type
+d'entité (`Tout`, `Docs`, `Prospects`). Choisir un document l'ouvre dans
+l'onglet Docs ; choisir un prospect bascule sur l'onglet Prospects.
 
 ## Notifications
 

@@ -138,10 +138,12 @@ async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
 }
 
 let cacheEntrees: EntreeDoc[] | null = null;
+let cacheTousDocs: Doc[] | null = null;
 const cacheDocs = new Map<string, Doc>();
 
 export function viderCacheDocs() {
   cacheEntrees = null;
+  cacheTousDocs = null;
   cacheDocs.clear();
 }
 
@@ -206,6 +208,45 @@ export async function lireDoc(chemin: string, force = false): Promise<Doc> {
   };
   cacheDocs.set(chemin, doc);
   return doc;
+}
+
+export async function chargerTousDocs(force = false): Promise<Doc[]> {
+  if (cacheTousDocs && !force) return cacheTousDocs;
+  const racine = await racineLocale();
+  if (racine) {
+    try {
+      const locales = await entreesLocales(racine);
+      if (locales) {
+        const docs = await Promise.all(
+          locales.map(async (e) => {
+            const brut = await fs.readFile(join(racine, e.chemin), "utf8");
+            const doc = { chemin: e.chemin, titre: titreDoc(e.chemin, brut), markdown: sansFrontmatter(brut) };
+            cacheDocs.set(e.chemin, doc);
+            return doc;
+          }),
+        );
+        cacheTousDocs = docs;
+        return docs;
+      }
+    } catch {
+      // Lecture locale impossible : on passe par le service.
+    }
+  }
+
+  const r = await appel<{ docs?: unknown }>("/api/docs/contenus");
+  if (!Array.isArray(r?.docs)) throw new Error("réponse du service invalide");
+  const parChemin = new Map<string, Doc>();
+  for (const e of r.docs) {
+    if (typeof e !== "object" || e === null) continue;
+    const { chemin, markdown } = e as { chemin?: unknown; markdown?: unknown };
+    if (typeof chemin !== "string" || !estCheminDoc(chemin) || typeof markdown !== "string") continue;
+    const doc = { chemin, titre: titreDoc(chemin, markdown), markdown: sansFrontmatter(markdown) };
+    cacheDocs.set(chemin, doc);
+    parChemin.set(chemin, doc);
+  }
+  const docs = [...parChemin.values()].sort((a, b) => comparerDocs(a.chemin, b.chemin));
+  cacheTousDocs = docs;
+  return docs;
 }
 
 export function resoudreLien(cheminCourant: string, brut: string, connus?: ReadonlySet<string>): LienResolu | null {
