@@ -31,6 +31,16 @@ function optionLabels(app: App): string[] {
   return list?.children.filter((node) => node.role === "option").map((node) => node.label ?? "") ?? [];
 }
 
+function highlighted(app: App): string | null {
+  const list = app.accessibility("role:listbox[Résultats de recherche]");
+  if (!list) return null;
+  for (const node of list.children) {
+    if (node.role !== "option" || !node.label) continue;
+    if (app.viewStyle(`role:option[${node.label}]`)?.backgroundColor) return node.label;
+  }
+  return null;
+}
+
 test("mod+k ouvre la recherche, filtre par type et ouvre un document", async () => {
   const app = await open("./App.tsx", {
     platform: "android",
@@ -49,20 +59,31 @@ test("mod+k ouvre la recherche, filtre par type et ouvre un document", async () 
 
   await app.keyboard.press("mod+k");
   await app.waitFor("role:dialog[Recherche]");
+  const inputTop = app.layout("label:Rechercher partout")?.y ?? 0;
+  const filterTop = app.layout("label:Filtrer : Tout")?.y ?? 0;
+  const listTop = app.layout("role:listbox[Résultats de recherche]")?.y ?? 0;
+  expect(inputTop).toBeLessThan(filterTop);
+  expect(filterTop).toBeLessThan(listTop);
+  const dialogTop = app.layout("id:recherche")?.y;
+
   await app.type("label:Rechercher partout", "recherche globale");
   await app.waitUntil(() => optionLabels(app).includes("Cockpit"));
+  await app.waitUntil(() => highlighted(app) === "Cockpit");
 
   await app.press("label:Filtrer : Prospects");
   await app.clear("label:Rechercher partout");
   await app.type("label:Rechercher partout", "boulangerie");
   await app.waitUntil(() => optionLabels(app).includes("Boulangerie Test"));
   expect(optionLabels(app)).toEqual(["Boulangerie Test"]);
+  await app.waitUntil(() => highlighted(app) === "Boulangerie Test");
+  expect(app.layout("id:recherche")?.y).toBe(dialogTop);
 
   await app.press("label:Filtrer : Docs");
   await app.clear("label:Rechercher partout");
   await app.type("label:Rechercher partout", "recherche globale");
   await app.waitUntil(() => optionLabels(app).includes("Cockpit"));
   expect(optionLabels(app)).toEqual(["Cockpit"]);
+  await app.waitUntil(() => highlighted(app) === "Cockpit");
   await app.keyboard.press("enter");
   await app.waitFor("role:dialog[Recherche]", { state: "gone" });
   await app.waitFor("text:La recherche globale est en haut.");

@@ -217,7 +217,7 @@ export async function chargerTousDocs(force = false): Promise<Doc[]> {
     try {
       const locales = await entreesLocales(racine);
       if (locales) {
-        const docs = await Promise.all(
+        const lus = await Promise.allSettled(
           locales.map(async (e) => {
             const brut = await fs.readFile(join(racine, e.chemin), "utf8");
             const doc = { chemin: e.chemin, titre: titreDoc(e.chemin, brut), markdown: sansFrontmatter(brut) };
@@ -225,8 +225,11 @@ export async function chargerTousDocs(force = false): Promise<Doc[]> {
             return doc;
           }),
         );
-        cacheTousDocs = docs;
-        return docs;
+        const docs = lus.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+        if (docs.length) {
+          cacheTousDocs = docs;
+          return docs;
+        }
       }
     } catch {
       // Lecture locale impossible : on passe par le service.

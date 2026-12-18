@@ -559,8 +559,6 @@ function Principal() {
     palette?.highlight(next.id);
   };
   const visibleResults = () => searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], searchQuery(), searchFilter());
-  const firstResult = (query = searchQuery(), filter = searchFilter()) =>
-    searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], query, filter)[0] ?? null;
   const moveSearchResult = (delta: 1 | -1) => {
     const next = stepResult(searchResults(), searchHighlighted(), delta);
     if (!next) return;
@@ -568,7 +566,12 @@ function Principal() {
     searchPalette?.highlight(next.id);
   };
   effect(() => {
-    searchResults.set(visibleResults());
+    const results = visibleResults();
+    searchResults.set(results);
+    if (!searchOpen()) return;
+    const current = searchHighlighted();
+    if (current && results.some((result) => result.id === current)) return;
+    searchHighlighted.set(results[0]?.id ?? null);
   });
   effect(() => {
     if (!helpOpen()) return;
@@ -588,30 +591,15 @@ function Principal() {
       unbindPrevious();
     };
   });
-  effect(() => {
-    if (!searchOpen()) return;
-    const unbindNext = keymap.bind("ctrl+n", () => moveSearchResult(1), {
-      when: "always",
-      repeat: true,
-      overFocused: true,
-    });
-    const unbindPrevious = keymap.bind("ctrl+p", () => moveSearchResult(-1), {
-      when: "always",
-      repeat: true,
-      overFocused: true,
-    });
-    return () => {
-      unbindNext();
-      unbindPrevious();
-    };
-  });
 
   const loadSearchDocs = async () => {
     if (searchDocsLoading()) return;
     searchDocsLoading.set(true);
     searchDocsError.set(null);
     try {
-      searchDocsIndex.set(await chargerTousDocs());
+      const docs = await chargerTousDocs();
+      searchHighlighted.set(null);
+      searchDocsIndex.set(docs);
     } catch (e) {
       if (!(e instanceof NonConnecte)) searchDocsError.set(String((e as Error)?.message ?? e));
     } finally {
@@ -628,8 +616,6 @@ function Principal() {
   };
   const selectFilter = (filter: SearchFilter) => {
     searchFilter.set(filter);
-    const first = firstResult(searchQuery(), filter);
-    searchHighlighted.set(first?.id ?? null);
   };
   const openSearchResult = (id: string) => {
     const result = searchResults().find((item) => item.id === id);
@@ -642,6 +628,49 @@ function Principal() {
       onglet.set("prospects");
     }
   };
+  effect(() => {
+    if (!searchOpen()) return;
+    const unbindDown = keymap.bind("down", () => moveSearchResult(1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindUp = keymap.bind("up", () => moveSearchResult(-1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindNext = keymap.bind("ctrl+n", () => moveSearchResult(1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindPrevious = keymap.bind("ctrl+p", () => moveSearchResult(-1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindEnter = keymap.bind(
+      "enter",
+      () => {
+        const id = searchHighlighted() ?? searchResults()[0]?.id;
+        if (id) openSearchResult(id);
+      },
+      { when: "always", overFocused: true },
+    );
+    const unbindEscape = keymap.bind("escape", () => searchOpen.set(false), {
+      when: "always",
+      overFocused: true,
+    });
+    return () => {
+      unbindDown();
+      unbindUp();
+      unbindNext();
+      unbindPrevious();
+      unbindEnter();
+      unbindEscape();
+    };
+  });
   const searchFooter = () => {
     const count = searchResults().length;
     const noun = searchQuery().trim() ? "résultat" : "élément";
@@ -813,103 +842,102 @@ function Principal() {
       </Dialog>
       <Dialog
         open={searchOpen()}
+        testID="recherche"
         animation="fade"
         closeOnEscape={false}
         accessibilityLabel="Recherche"
         backdropStyle={{ backgroundColor: "rgba(0, 0, 0, 0.4)" }}
         class="overflow-hidden rounded-2xl border border-border bg-background"
-        style={{ margin: "auto", width: 640, maxWidth: "92%", padding: 16, gap: 12 }}
+        style={{
+          marginLeft: "auto",
+          marginRight: "auto",
+          marginTop: 64,
+          marginBottom: "auto",
+          width: 640,
+          maxWidth: "92%",
+          padding: 16,
+          gap: 12,
+        }}
         onOpenChange={({ open }) => searchOpen.set(open)}
       >
-        <Command
-          ref={(ref) => {
-            searchPalette = ref;
-          }}
-          items={searchItems(searchResults())}
-          query={searchQuery()}
-          filterable={false}
-          loading={searchDocsLoading() && searchDocsIndex() === null}
-          autoFocus
-          placeholder={
-            searchFilter() === "doc"
-              ? "Rechercher dans les docs…"
-              : searchFilter() === "prospect"
-                ? "Rechercher un prospect…"
-                : "Rechercher partout…"
-          }
-          accessibilityLabel="Résultats de recherche"
-          searchAccessibilityLabel="Rechercher partout"
-          searchBarClass="rounded-(--radius) border border-border px-3 py-2"
-          searchClass="text-sm text-foreground"
-          listClass="max-h-96"
-          itemClass="group cursor-pointer rounded-(--radius) px-2 py-2 focus:bg-muted"
-          groupClass="px-2 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-          separatorClass="h-px bg-border"
-          header={
-            <View class="gap-2">
-              <Text class="text-base font-semibold text-foreground">Rechercher partout</Text>
-              <View class="flex-row flex-wrap gap-1">
-                <Each of={SEARCH_FILTERS} key={(filter) => filter.id}>
-                  {(filter) => (
-                    <Button
-                      onPress={() => selectFilter(filter().id)}
-                      selected={searchFilter() === filter().id}
-                      accessibilityLabel={`Filtrer : ${filter().label}`}
-                      class={`cursor-pointer rounded-(--radius) px-2.5 py-1 ${
-                        searchFilter() === filter().id ? "bg-blue-600" : "bg-muted"
-                      }`}
+        <View class="gap-3">
+          <View class="gap-2">
+            <Input
+              value={searchQuery()}
+              onChange={({ value }) => searchQuery.set(value)}
+              placeholder="Rechercher partout…"
+              autoCapitalize="none"
+              autoFocus
+              accessibilityLabel="Rechercher partout"
+              class="rounded-(--radius) border border-border px-3 py-2 text-foreground"
+            />
+            <View class="flex-row flex-wrap gap-2">
+              <Each of={SEARCH_FILTERS} key={(filter) => filter.id}>
+                {(filter) => (
+                  <Button
+                    onPress={() => selectFilter(filter().id)}
+                    selected={searchFilter() === filter().id}
+                    accessibilityLabel={`Filtrer : ${filter().label}`}
+                    class={`cursor-pointer rounded-(--radius) px-2.5 py-1 ${
+                      searchFilter() === filter().id ? "bg-blue-600" : "bg-muted"
+                    }`}
+                  >
+                    <Text
+                      class={`text-xs font-medium ${searchFilter() === filter().id ? "text-white" : "text-foreground"}`}
                     >
-                      <Text
-                        class={`text-xs font-medium ${
-                          searchFilter() === filter().id ? "text-white" : "text-foreground"
-                        }`}
-                      >
-                        {filter().label}
-                      </Text>
-                    </Button>
-                  )}
-                </Each>
+                      {filter().label}
+                    </Text>
+                  </Button>
+                )}
+              </Each>
+            </View>
+          </View>
+          <Command
+            ref={(ref) => {
+              searchPalette = ref;
+            }}
+            items={searchItems(searchResults())}
+            filterable={false}
+            searchable={false}
+            loading={searchDocsLoading() && searchDocsIndex() === null}
+            accessibilityLabel="Résultats de recherche"
+            listClass="max-h-80"
+            itemClass="group cursor-pointer rounded-(--radius) px-2 py-2 focus:bg-muted"
+            groupClass="px-2 pt-2 pb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+            separatorClass="h-px bg-border"
+            footer={
+              <View class="gap-1">
+                {searchDocsError() ? <Text class="text-xs text-red-700">{searchDocsError()}</Text> : null}
+                <Text class="text-xs text-muted-foreground">{searchFooter()}</Text>
               </View>
-            </View>
-          }
-          footer={
-            <View class="gap-1">
-              {searchDocsError() ? <Text class="text-xs text-red-700">{searchDocsError()}</Text> : null}
-              <Text class="text-xs text-muted-foreground">{searchFooter()}</Text>
-            </View>
-          }
-          empty={
-            <Text class="px-2 py-4 text-sm text-muted-foreground">
-              {searchDocsLoading() && searchDocsIndex() === null
-                ? "Chargement des documents…"
-                : searchQuery().trim()
-                  ? "Aucun résultat."
-                  : "Tapez pour rechercher dans les docs et les prospects."}
-            </Text>
-          }
-          renderItem={(entry) => {
-            const result = searchResults().find((item) => item.id === entry.id);
-            return result ? (
-              <View class="gap-0.5">
-                <View class="flex-row items-center justify-between gap-2">
-                  <Text class="text-sm font-medium text-foreground">{result.label}</Text>
-                  <Text class="max-w-[45%] truncate text-xs text-muted-foreground">{result.sublabel}</Text>
+            }
+            empty={
+              <Text class="px-2 py-4 text-sm text-muted-foreground">
+                {searchDocsLoading() && searchDocsIndex() === null
+                  ? "Chargement des documents…"
+                  : searchQuery().trim()
+                    ? "Aucun résultat."
+                    : "Tapez pour rechercher dans les docs et les prospects."}
+              </Text>
+            }
+            renderItem={(entry) => {
+              const result = searchResults().find((item) => item.id === entry.id);
+              return result ? (
+                <View class="gap-0.5">
+                  <View class="flex-row items-center justify-between gap-2">
+                    <Text class="text-sm font-medium text-foreground">{result.label}</Text>
+                    <Text class="max-w-[45%] truncate text-xs text-muted-foreground">{result.sublabel}</Text>
+                  </View>
+                  {result.snippet ? <Text class="text-xs text-muted-foreground">{result.snippet}</Text> : null}
                 </View>
-                {result.snippet ? <Text class="text-xs text-muted-foreground">{result.snippet}</Text> : null}
-              </View>
-            ) : (
-              <Text class="text-sm text-foreground">{entry.label}</Text>
-            );
-          }}
-          onQueryChange={({ query }) => {
-            searchQuery.set(query);
-            const first = firstResult(query, searchFilter());
-            searchHighlighted.set(first?.id ?? null);
-          }}
-          onHighlightChange={({ highlighted }) => searchHighlighted.set(highlighted)}
-          onCancel={() => searchOpen.set(false)}
-          onSelect={({ id }) => openSearchResult(id)}
-        />
+              ) : (
+                <Text class="text-sm text-foreground">{entry.label}</Text>
+              );
+            }}
+            onHighlightChange={({ highlighted }) => searchHighlighted.set(highlighted)}
+            onSelect={({ id }) => openSearchResult(id)}
+          />
+        </View>
       </Dialog>
     </View>
   );
