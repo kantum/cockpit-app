@@ -6,6 +6,7 @@ import {
   nomDoc,
   resoudreLien,
   sansFrontmatter,
+  sectionDe,
   titreDoc,
 } from "./documents";
 
@@ -52,6 +53,15 @@ describe("estCheminDoc", () => {
     expect(estCheminDoc(`docs/${"a".repeat(400)}.md`)).toBe(false);
     expect(estCheminDoc(null as unknown as string)).toBe(false);
     expect(estCheminDoc(undefined as unknown as string)).toBe(false);
+  });
+});
+
+describe("sectionDe", () => {
+  test("range les skills de docs/skills dans leur section", () => {
+    expect(sectionDe("docs/skills/devops/SKILL.md")).toBe("skills");
+    expect(sectionDe("docs/cockpit.md")).toBe("docs");
+    expect(sectionDe("AGENTS.md")).toBe("presentation");
+    expect(sectionDe("inconnu/x.md")).toBe("autre");
   });
 });
 

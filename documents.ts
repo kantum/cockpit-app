@@ -44,7 +44,7 @@ export function nomDoc(chemin: string): string {
   return (chemin.split("/").pop() ?? chemin).replace(/\.md$/, "");
 }
 
-function sectionDe(chemin: string): string {
+export function sectionDe(chemin: string): string {
   if (PRESENTATION.some((p) => p.chemin === chemin)) return "presentation";
   return (
     SECTIONS.filter((s) => s.prefixe && chemin.startsWith(s.prefixe)).sort(
