@@ -6,6 +6,7 @@ export type LineEditResult = LineState & { killed?: string };
 export type LineEditor = {
   getState: () => LineState;
   setState: (state: LineState) => void;
+  undo?: () => void;
 };
 
 let killRing = "";
@@ -169,6 +170,7 @@ export function bindLineEditing(editor: LineEditor): () => void {
       "alt+d": run(killWordForward),
       "alt+w": run(copyRegion),
       "ctrl+y": run((state) => yankLine(state, killRing)),
+      "ctrl+/": () => editor.undo?.(),
     },
     { when: "always", overFocused: true },
   );

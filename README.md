@@ -74,7 +74,7 @@ tag : `coucou  docs` cherche « coucou » seulement dans les docs (`docs`,
 Choisir un document l'ouvre dans l'onglet Docs ; choisir un prospect bascule
 sur l'onglet Prospects. Les champs de recherche et de note acceptent les
 raccourcis d'édition Emacs/readline : `Ctrl+A`/`E`/`B`/`F`, `Ctrl+U`/`K`/`W`,
-`Ctrl+Y`, `Ctrl+D`, et `Alt+B`/`F`/`D`/`W`/`Backspace`.
+`Ctrl+Y`, `Ctrl+D`, `Ctrl+/` (annuler), et `Alt+B`/`F`/`D`/`W`/`Backspace`.
 
 ## Notifications
 

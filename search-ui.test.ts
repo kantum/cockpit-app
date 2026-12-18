@@ -115,11 +115,14 @@ test("les raccourcis Emacs éditent la ligne de recherche", async () => {
   await app.waitUntil(() => app.value(champ) === "bonjour le monde");
   await app.keyboard.press("ctrl+u");
   await app.waitUntil(() => app.value(champ) === "");
+  await app.keyboard.press("ctrl+/");
+  await app.waitUntil(() => app.value(champ) === "bonjour le monde");
 
-  await app.type(champ, "bonjour le monde");
   await app.keyboard.press("ctrl+a");
   await app.keyboard.press("ctrl+k");
   await app.waitUntil(() => app.value(champ) === "");
+  await app.keyboard.press("ctrl+/");
+  await app.waitUntil(() => app.value(champ) === "bonjour le monde");
 });
 
 test("deux espaces séparent la requête du tag de filtre", async () => {

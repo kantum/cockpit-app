@@ -13,13 +13,22 @@ export type LineInputProps = {
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
 };
 
+const HISTORY_LIMIT = 100;
+
 export default function LineInput(props: LineInputProps) {
   const focused = signal(false);
   const selection = signal({ start: 0, end: 0 });
   let input: { setSelection(start: number, end?: number): void } | undefined;
+  let history: LineState[] = [];
+  let lastValue = props.value;
 
   const getState = (): LineState => clampLine({ value: props.value, start: selection().start, end: selection().end });
-  const setState = (next: LineState) => {
+  const remember = (state: LineState) => {
+    history.push(state);
+    if (history.length > HISTORY_LIMIT) history.shift();
+  };
+  const applyState = (next: LineState) => {
+    lastValue = next.value;
     props.onChange(next.value);
     selection.set({ start: next.start, end: next.end });
     input?.setSelection(next.start, next.end);
@@ -27,10 +36,32 @@ export default function LineInput(props: LineInputProps) {
       input?.setSelection(next.start, next.end);
     });
   };
+  const setState = (next: LineState) => {
+    const current = getState();
+    if (next.value !== current.value) remember(current);
+    applyState(next);
+  };
+  const undo = () => {
+    const previous = history.pop();
+    if (previous) applyState(clampLine(previous));
+  };
+  const handleChange = (value: string) => {
+    const current = getState();
+    if (value !== current.value) remember(current);
+    lastValue = value;
+    props.onChange(value);
+  };
 
   effect(() => {
+    const value = props.value;
+    if (value !== lastValue) {
+      lastValue = value;
+      history = [];
+    }
+  });
+  effect(() => {
     if (!focused()) return;
-    return bindLineEditing({ getState, setState });
+    return bindLineEditing({ getState, setState, undo });
   });
 
   return (
@@ -39,7 +70,7 @@ export default function LineInput(props: LineInputProps) {
         input = ref;
       }}
       value={props.value}
-      onChange={({ value }) => props.onChange(value)}
+      onChange={({ value }) => handleChange(value)}
       onSelectionChange={({ start, end }) => selection.set({ start, end })}
       onFocus={() => focused.set(true)}
       onBlur={() => focused.set(false)}
