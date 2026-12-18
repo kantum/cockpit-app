@@ -1,5 +1,5 @@
 # Construit l'APK Android et le DMG Mac, et les publie dans une release
-# « cockpit-app-v0.2.N » de ce repo (Obtainium suit ces releases sur Android ;
+# « cockpit-app-v0.4.N » de ce repo (Obtainium suit ces releases sur Android ;
 # l'app Mac se met à jour seule depuis le manifeste signé joint à la release).
 #
 # Le repo est public pour que les runners Mac soient gratuits. Rien de secret
@@ -60,11 +60,12 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: Vérifier le code
         run: nsh check App.tsx
-      # 0.2.N : au-dessus des versions 0.1.N publiées depuis kantum/agence.
+      # 0.4.N, build 300+N : au-dessus des 0.2.x publiques (build 106) et de la
+      # 0.3.1 publiée par erreur dans le repo privé (build 101).
       - id: v
         run: |
-          echo "version=0.2.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
-          echo "build=$((100 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
+          echo "version=0.4.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          echo "build=$((300 + ${{ github.run_number }}))" >> "$GITHUB_OUTPUT"
 
   android:
     needs: version

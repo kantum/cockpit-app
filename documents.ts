@@ -1,0 +1,247 @@
+// Documents Markdown du repo kantum/agence pour l'onglet Docs. Sur un poste
+// avec le dépôt local (~/git/agence), les fichiers sont lus sur le disque ;
+// ailleurs (Android, Mac sans dépôt), le service du cockpit les sert par l'API.
+
+import { platform } from "nsh";
+import fs from "fs/promises";
+import os from "os";
+import { join } from "path";
+import { appel } from "./api";
+
+export type EntreeDoc = { chemin: string; titre: string; section: string };
+export type Doc = { chemin: string; titre: string; markdown: string };
+export type GroupeDocs = { id: string; label: string; docs: EntreeDoc[] };
+export type LienResolu = { type: "doc"; chemin: string } | { type: "externe"; url: string };
+
+const SECTIONS = [
+  { id: "presentation", label: "Présentation" },
+  { id: "docs", label: "Docs", prefixe: "docs/" },
+  { id: "crm", label: "CRM", prefixe: "crm/" },
+  { id: "decisions", label: "Décisions", prefixe: "decisions/" },
+  { id: "journal", label: "Journal", prefixe: "journal/" },
+  { id: "finance", label: "Finance", prefixe: "finance/" },
+  { id: "skills", label: "Skills", prefixe: ".claude/skills/" },
+];
+const PRESENTATION = [
+  { chemin: "AGENTS.md", titre: "Accueil" },
+  { chemin: "README.md", titre: "README" },
+];
+const PREFIXES = ["docs/", "crm/", "decisions/", "journal/", "finance/", ".claude/skills/"];
+const SEGMENT = /^[A-Za-z0-9._-]+$/;
+
+// Même règle que le service (cockpit/api/src/docs.mjs) : chemin relatif en
+// .md minuscule, dans un dossier autorisé, sans traversée ni caractère douteux.
+export function estCheminDoc(chemin: string): boolean {
+  if (typeof chemin !== "string" || !chemin || chemin.length > 400) return false;
+  if (chemin.startsWith("/") || chemin.includes("\\") || chemin.includes("//")) return false;
+  if (/[\u0000-\u001f\u007f?%#]/.test(chemin)) return false;
+  const segments = chemin.split("/");
+  if (segments.some((s) => !s || s === "." || s === ".." || !SEGMENT.test(s))) return false;
+  if (segments.some((s) => s.startsWith(".") && s !== ".claude")) return false;
+  const base = segments[segments.length - 1];
+  if (!base.endsWith(".md") || base.length <= 3) return false;
+  if (PRESENTATION.some((p) => p.chemin === chemin)) return true;
+  return PREFIXES.some((p) => chemin.startsWith(p) && chemin.length > p.length + 3);
+}
+
+export function nomDoc(chemin: string): string {
+  const racine = PRESENTATION.find((p) => p.chemin === chemin);
+  if (racine) return racine.titre;
+  return (chemin.split("/").pop() ?? chemin).replace(/\.md$/, "");
+}
+
+function sectionDe(chemin: string): string {
+  if (PRESENTATION.some((p) => p.chemin === chemin)) return "presentation";
+  return SECTIONS.find((s) => s.prefixe && chemin.startsWith(s.prefixe))?.id ?? "autre";
+}
+
+const rangRacine = (chemin: string) => {
+  const i = PRESENTATION.findIndex((p) => p.chemin === chemin);
+  return i === -1 ? PRESENTATION.length : i;
+};
+const comparerDocs = (a: string, b: string) => rangRacine(a) - rangRacine(b) || a.localeCompare(b, "fr");
+
+export function grouperParSection(entrees: EntreeDoc[]): GroupeDocs[] {
+  const parSection = new Map<string, EntreeDoc[]>();
+  for (const e of entrees) {
+    const liste = parSection.get(e.section) ?? [];
+    liste.push(e);
+    parSection.set(e.section, liste);
+  }
+  const groupes = SECTIONS.map((s) => ({ id: s.id, label: s.label, docs: parSection.get(s.id) ?? [] })).filter((g) => g.docs.length);
+  const autres = parSection.get("autre") ?? [];
+  if (autres.length) groupes.push({ id: "autre", label: "Autres", docs: autres });
+  return groupes;
+}
+
+export function sansFrontmatter(texte: string): string {
+  const md = String(texte ?? "");
+  return md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
+}
+
+// Titre d'un document : premier « # », sinon titre/nom du frontmatter, sinon
+// le nom du fichier — même règle que le service.
+export function titreDoc(chemin: string, texte: string): string {
+  const md = sansFrontmatter(texte);
+  const heading = md.match(/^#\s+(.+?)\s*#*\s*$/m);
+  if (heading) {
+    const titre = heading[1].replace(/[*_`~]/g, "").trim();
+    if (titre) return titre;
+  }
+  const fm = String(texte ?? "").match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/);
+  if (fm) {
+    for (const cle of ["title", "titre", "nom"]) {
+      const m = fm[1].match(new RegExp(`^${cle}:[ \\t]*(.+?)[ \\t]*$`, "m"));
+      const titre = m?.[1].replace(/^["']|["']$/g, "").trim();
+      if (titre) return titre;
+    }
+  }
+  return nomDoc(chemin);
+}
+
+const estPosteLocal = () => platform.os === "macos" || platform.os === "linux" || platform.os === "windows";
+
+async function racineLocale(): Promise<string | null> {
+  if (!estPosteLocal()) return null;
+  try {
+    const racine = join(os.homedir(), "git", "agence");
+    const s = await fs.stat(racine);
+    return s.isDirectory() ? racine : null;
+  } catch {
+    return null;
+  }
+}
+
+async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
+  const chemins: string[] = [];
+  for (const p of PRESENTATION) {
+    try {
+      const s = await fs.stat(join(racine, p.chemin));
+      if (s.isFile()) chemins.push(p.chemin);
+    } catch {}
+  }
+  const parcourir = async (rel: string) => {
+    let liste: any[];
+    try {
+      liste = await fs.readdir(join(racine, rel), { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of liste) {
+      const chemin = `${rel}/${e.name}`;
+      if (e.isDirectory()) {
+        if (e.name === "node_modules" || (e.name.startsWith(".") && chemin !== ".claude")) continue;
+        await parcourir(chemin);
+      } else if (estCheminDoc(chemin)) {
+        chemins.push(chemin);
+      }
+    }
+  };
+  for (const prefixe of PREFIXES) await parcourir(prefixe.replace(/\/$/, ""));
+  const uniques = [...new Set(chemins)].sort(comparerDocs);
+  if (!uniques.length) return null;
+  return uniques.map((chemin) => ({ chemin, titre: nomDoc(chemin), section: sectionDe(chemin) }));
+}
+
+let cacheEntrees: EntreeDoc[] | null = null;
+const cacheDocs = new Map<string, Doc>();
+
+export function viderCacheDocs() {
+  cacheEntrees = null;
+  cacheDocs.clear();
+}
+
+export async function chargerEntrees(force = false): Promise<EntreeDoc[]> {
+  if (cacheEntrees && !force) return cacheEntrees;
+  const racine = await racineLocale();
+  if (racine) {
+    try {
+      const locales = await entreesLocales(racine);
+      if (locales) {
+        cacheEntrees = locales;
+        return locales;
+      }
+    } catch {
+      // Lecture locale impossible : on passe par le service.
+    }
+  }
+  const r = await appel("/api/docs");
+  const liste: EntreeDoc[] = (Array.isArray(r?.entrees) ? r.entrees : [])
+    .filter((e: any) => typeof e?.chemin === "string" && estCheminDoc(e.chemin))
+    .map((e: any): EntreeDoc => ({
+      chemin: e.chemin,
+      titre: typeof e.titre === "string" && e.titre ? e.titre : nomDoc(e.chemin),
+      section: typeof e.section === "string" ? e.section : sectionDe(e.chemin),
+    }));
+  liste.sort((a, b) => comparerDocs(a.chemin, b.chemin));
+  cacheEntrees = liste;
+  return liste;
+}
+
+export async function lireDoc(chemin: string, force = false): Promise<Doc> {
+  if (!estCheminDoc(chemin)) throw new Error("chemin invalide");
+  if (!force) {
+    const cache = cacheDocs.get(chemin);
+    if (cache) return cache;
+  }
+  const racine = await racineLocale();
+  if (racine) {
+    try {
+      const brut = await fs.readFile(join(racine, chemin), "utf8");
+      const doc = { chemin, titre: titreDoc(chemin, brut), markdown: sansFrontmatter(brut) };
+      cacheDocs.set(chemin, doc);
+      return doc;
+    } catch {
+      // Fichier absent ou illisible localement : le service répondra (ou 404).
+    }
+  }
+  const r = await appel(`/api/docs/fichier?chemin=${encodeURIComponent(chemin)}`);
+  const brut = String(r?.markdown ?? "");
+  const doc = {
+    chemin,
+    titre: typeof r?.titre === "string" && r.titre ? r.titre : titreDoc(chemin, brut),
+    markdown: sansFrontmatter(brut),
+  };
+  cacheDocs.set(chemin, doc);
+  return doc;
+}
+
+// Lien pressé dans un document : URL externe, ou autre document du repo
+// (chemin relatif résolu depuis le dossier du document courant).
+export function resoudreLien(cheminCourant: string, brut: string, connus?: ReadonlySet<string>): LienResolu | null {
+  const url = String(brut ?? "").trim();
+  if (!url) return null;
+  if (/^(https?:|mailto:|tel:)/i.test(url)) return { type: "externe", url };
+  if (url.startsWith("#")) return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url)) return { type: "externe", url };
+
+  let cible = url.split(/[?#]/)[0];
+  try {
+    cible = decodeURIComponent(cible);
+  } catch {}
+  if (!cible) return null;
+  let segments: string[];
+  if (cible.startsWith("/")) {
+    segments = cible.slice(1).split("/");
+  } else {
+    const base = cheminCourant.split("/").slice(0, -1);
+    segments = [...base, ...cible.split("/")];
+  }
+  const sortie: string[] = [];
+  for (const s of segments) {
+    if (!s || s === ".") continue;
+    if (s === "..") {
+      if (!sortie.length) return null;
+      sortie.pop();
+    } else {
+      sortie.push(s);
+    }
+  }
+  const chemin = sortie.join("/");
+  if (!chemin) return null;
+  const candidats = chemin.endsWith(".md")
+    ? [chemin]
+    : [`${chemin}.md`, `${chemin}/README.md`, `${chemin}/AGENTS.md`];
+  const choisi = connus ? candidats.find((c) => connus.has(c)) : candidats.find(estCheminDoc);
+  return choisi ? { type: "doc", chemin: choisi } : null;
+}

@@ -1,13 +1,15 @@
 // Cockpit durot : l'app du dirigeant (Android, Mac), cliente du service
 // cockpit.durot.co. Elle montre ce qu'il y a à faire (appels, emails à
-// valider, réponses, demandes), les prospects et les workflows, et applique
-// les décisions par le service, qui les commite dans kantum/agence.
+// valider, réponses, demandes), les prospects, les workflows et les documents
+// du repo, et applique les décisions par le service, qui les commite dans
+// kantum/agence.
 
 import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, UrlScheme, View, WebView } from "nsh";
 import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
 import { badge, demarrerNotifications } from "./notifications";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { appel, chargerJeton, enregistrerJeton, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
+import Docs, { rafraichirDocs } from "./Docs";
 
 const etat = signal<any>(null);
 const erreur = signal<string | null>(null);
@@ -23,7 +25,7 @@ async function actualiser() {
   if (tire()) return;
   tire.set(true);
   try {
-    await charger();
+    await Promise.all([charger(), onglet() === "docs" ? rafraichirDocs() : Promise.resolve()]);
   } finally {
     tire.set(false);
   }
@@ -425,7 +427,7 @@ function Connexion() {
 
 function Principal() {
   const tab = (valeur: string, label: string) => (
-    <Tab selected={onglet() === valeur} onPress={() => onglet.set(valeur)} class="group cursor-pointer rounded-(--radius) px-3 py-2">
+    <Tab selected={onglet() === valeur} onPress={() => onglet.set(valeur)} class="group flex-1 cursor-pointer items-center rounded-(--radius) px-2 py-2">
       <Text class="text-sm text-muted-foreground group-selected:text-foreground">{label}</Text>
     </Tab>
   );
@@ -443,7 +445,7 @@ function Principal() {
       >
         <View class="pt-[calc(env(safe-area-inset-top)+120px)]" />
         <View selectable={platform.os !== "android" && platform.os !== "ios"} class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-          {onglet() === "faire" ? <AFaire /> : onglet() === "prospects" ? <Prospects /> : <Workflows />}
+          {onglet() === "faire" ? <AFaire /> : onglet() === "prospects" ? <Prospects /> : onglet() === "workflows" ? <Workflows /> : <Docs />}
         </View>
       </Scroll>
       <View class="pointer-events-none absolute top-0 left-0 right-0 items-center pt-[calc(env(safe-area-inset-top)+120px)]">
@@ -465,10 +467,11 @@ function Principal() {
           <Bouton label="Déconnexion" ton="neutre" onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()} />
         </View>
         <View class="px-4 pt-3">
-          <Tabs class="flex-row self-start gap-1 rounded-xl bg-muted p-1" indicatorClass="inset-y-1 rounded-(--radius) bg-background">
+          <Tabs class="flex-row self-stretch gap-1 rounded-xl bg-muted p-1" indicatorClass="inset-y-1 rounded-(--radius) bg-background">
             {tab("faire", "À faire")}
             {tab("prospects", "Prospects")}
             {tab("workflows", "Workflows")}
+            {tab("docs", "Docs")}
           </Tabs>
         </View>
         <If when={majPrete()}>
@@ -506,7 +509,7 @@ function App() {
   // cockpit-durot://<onglet> : on montre l'onglet et on recharge l'état.
   UrlScheme.on("open", ({ url }) => {
     const cible = url.replace(/^cockpit-durot:\/*/, "").split(/[/?#]/)[0];
-    onglet.set(["prospects", "workflows"].includes(cible) ? cible : "faire");
+    onglet.set(["prospects", "workflows", "docs"].includes(cible) ? cible : "faire");
     if (jeton()) charger(true);
   });
   // Cmd+R (Ctrl+R ailleurs) recharge, comme un navigateur.

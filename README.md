@@ -12,9 +12,10 @@ minutes macOS comptent dix fois sur un repo privé). Rien du CRM n'y est.
 ## Installer
 
 Chaque push sur `master` (hors fichiers Markdown) publie une release
-`cockpit-app-v0.2.N` de ce repo, avec `cockpit-durot.apk`, `cockpit-durot.dmg`
+`cockpit-app-v0.4.N` de ce repo, avec `cockpit-durot.apk`, `cockpit-durot.dmg`
 et les fichiers de mise à jour Mac (workflow `.github/workflows/app.yml`).
-Les versions 0.1.N étaient publiées depuis `kantum/agence`.
+Les versions 0.1.N et 0.2.N étaient publiées depuis `kantum/agence` ou ce repo ;
+0.4.N reprend au-dessus avec un `versionCode` Android supérieur.
 
 - **Android, avec Obtainium** : ajouter l'app avec l'URL
   `https://github.com/kantum/cockpit-app` (aucun jeton nécessaire). Filtre
@@ -39,6 +40,18 @@ Au premier lancement, l'app ouvre la page Cloudflare Access
 email. La page `/connexion-app` du service rend alors le jeton Access à l'app,
 qui le garde et l'envoie dans l'en-tête `cf-access-token`. Le jeton dure la
 session Access (30 jours) ; à son expiration l'app redemande la connexion.
+
+## Docs
+
+L'onglet Docs lit les documents Markdown du repo privé `kantum/agence`
+(`AGENTS.md`, `README.md`, `docs/`, `crm/`, `decisions/`, `journal/`,
+`finance/`, `.claude/skills/`) dans un `TextView` natif : titres, listes,
+tableaux, blocs de code, liens cliquables et recherche. Sur Mac, quand le
+dépôt est présent dans `~/git/agence`, les fichiers sont lus directement sur
+le disque ; sur Android (ou sans dépôt local), ils passent par l'API du
+service (`/api/docs` et `/api/docs/fichier`). Quelle que soit la source, la
+route reste protégée par Cloudflare Access : l'app ne contient aucune donnée
+du CRM.
 
 ## Notifications
 
