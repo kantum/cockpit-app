@@ -14,10 +14,11 @@ import {
   View,
   WebView,
 } from "nsh";
-import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Tab, Tabs } from "nsh/base";
+import { AlertDialog, Button, Command, type CommandRef, Dialog, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
+import LineInput from "./LineInput";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
 import {
@@ -326,9 +327,9 @@ function Appel(props: { a: AppelProspect }) {
       <Parcours p={props.a} />
       <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
       <Liens liens={props.a.liens} />
-      <Input
+      <LineInput
         value={note()}
-        onChange={({ value }) => note.set(value)}
+        onChange={(value) => note.set(value)}
         placeholder="Note, ou email obtenu"
         autoCapitalize="none"
         class="rounded-(--radius) border border-border px-3 py-2 text-foreground"
@@ -891,9 +892,9 @@ function Principal() {
       >
         <View class="gap-3">
           <View class="gap-2">
-            <Input
+            <LineInput
               value={searchQuery()}
-              onChange={({ value }) => searchQuery.set(value)}
+              onChange={(value) => searchQuery.set(value)}
               placeholder="Rechercher partout…"
               autoCapitalize="none"
               autoCorrect={false}

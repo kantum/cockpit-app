@@ -72,7 +72,9 @@ d'entité (`Tout`, `Docs`, `Prospects`). Deux espaces séparent la requête du
 tag : `coucou  docs` cherche « coucou » seulement dans les docs (`docs`,
 `prospects`, `tout` ; les préfixes uniques comme `d` ou `p` marchent aussi).
 Choisir un document l'ouvre dans l'onglet Docs ; choisir un prospect bascule
-sur l'onglet Prospects.
+sur l'onglet Prospects. Les champs de recherche et de note acceptent les
+raccourcis d'édition Emacs/readline : `Ctrl+A`/`E`/`B`/`F`, `Ctrl+U`/`K`/`W`,
+`Ctrl+Y`, `Ctrl+D`, et `Alt+B`/`F`/`D`/`W`/`Backspace`.
 
 ## Notifications
 

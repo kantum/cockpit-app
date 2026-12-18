@@ -43,7 +43,7 @@ function highlighted(app: App): string | null {
 
 test("mod+k ouvre la recherche, filtre par type et ouvre un document", async () => {
   const app = await open("./App.tsx", {
-    platform: "android",
+    platform: "ios",
     width: 900,
     height: 700,
     storage: { "jeton-access": "jeton-test" },
@@ -89,9 +89,42 @@ test("mod+k ouvre la recherche, filtre par type et ouvre un document", async () 
   await app.waitFor("text:La recherche globale est en haut.");
 });
 
+test("les raccourcis Emacs éditent la ligne de recherche", async () => {
+  const app = await open("./App.tsx", {
+    platform: "ios",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": { body: ETAT },
+      "GET https://cockpit.durot.co/api/notifications": {
+        body: { serveur: "https://ntfy.sh", sujet: null },
+      },
+      "GET https://cockpit.durot.co/api/docs/contenus": { body: DOCS },
+    },
+  });
+  await app.waitFor("role:tab[À faire]");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("role:dialog[Recherche]");
+  const champ = "label:Rechercher partout";
+
+  await app.type(champ, "bonjour le monde");
+  await app.keyboard.press("ctrl+w");
+  await app.waitUntil(() => app.value(champ) === "bonjour le ");
+  await app.keyboard.press("ctrl+y");
+  await app.waitUntil(() => app.value(champ) === "bonjour le monde");
+  await app.keyboard.press("ctrl+u");
+  await app.waitUntil(() => app.value(champ) === "");
+
+  await app.type(champ, "bonjour le monde");
+  await app.keyboard.press("ctrl+a");
+  await app.keyboard.press("ctrl+k");
+  await app.waitUntil(() => app.value(champ) === "");
+});
+
 test("deux espaces séparent la requête du tag de filtre", async () => {
   const app = await open("./App.tsx", {
-    platform: "android",
+    platform: "ios",
     width: 900,
     height: 700,
     storage: { "jeton-access": "jeton-test" },
