@@ -59,7 +59,7 @@ la page et Access redemande la connexion. « Déconnexion » passe par
 L'onglet Docs lit les documents Markdown du repo privé `kantum/agence`
 (`AGENTS.md`, `README.md`, `docs/`, `crm/`, `decisions/`, `journal/`,
 `finance/`, `docs/skills/`) dans un `TextView` natif : titres, listes,
-tableaux, blocs de code, liens cliquables et recherche. Sur Mac, quand le
+tableaux, blocs de code et liens cliquables. Sur Mac, quand le
 dépôt est présent dans `~/git/agence`, les fichiers sont lus directement sur
 le disque ; sur Android (ou sans dépôt local), ils passent par l'API du
 service (`/api/docs`, `/api/docs/fichier` et `/api/docs/contenus`). Quelle que

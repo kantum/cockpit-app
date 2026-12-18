@@ -1,5 +1,5 @@
 import { effect, openUrl, signal, Text, View } from "nsh";
-import { Button, Input, TextView } from "nsh/base";
+import { Button, TextView } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { NonConnecte } from "./api";
 import {
@@ -16,7 +16,6 @@ import {
 const entrees = signal<EntreeDoc[] | null>(null);
 const chargementListe = signal(false);
 const erreurListe = signal<string | null>(null);
-const recherche = signal("");
 const ouvert = signal<string | null>(null);
 const doc = signal<Doc | null>(null);
 const chargementDoc = signal(false);
@@ -72,12 +71,6 @@ export async function rafraichirDocs() {
   const chemin = ouvert();
   if (chemin) await chargerDocument(chemin, true);
 }
-
-const normaliser = (texte: string) =>
-  texte
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase();
 
 function SmallButton(props: { label: string; onPress: () => void; principal?: boolean }) {
   return (
@@ -167,31 +160,11 @@ function Apercu() {
 }
 
 function Liste() {
-  const groupes = (): GroupeDocs[] => {
-    const tous = entrees() ?? [];
-    const q = normaliser(recherche().trim());
-    const filtres = q ? tous.filter((d) => normaliser(d.titre).includes(q) || normaliser(d.chemin).includes(q)) : tous;
-    return grouperParSection(filtres);
-  };
+  const groupes = (): GroupeDocs[] => grouperParSection(entrees() ?? []);
   const total = () => entrees()?.length ?? 0;
-  const affiches = () => groupes().reduce((n, g) => n + g.docs.length, 0);
   return (
     <View class="gap-2">
-      <View class="flex-row items-center gap-2">
-        <Input
-          value={recherche()}
-          onChange={({ value }) => recherche.set(value)}
-          placeholder="Rechercher un document…"
-          autoCapitalize="none"
-          class="flex-1 rounded-(--radius) border border-border px-3 py-2 text-foreground"
-        />
-        {recherche() ? <SmallButton label="Effacer" onPress={() => recherche.set("")} /> : null}
-      </View>
-      <Text class="text-xs text-muted-foreground">
-        {recherche().trim()
-          ? `${affiches()} résultat${affiches() > 1 ? "s" : ""} sur ${total()} documents`
-          : `${total()} documents`}
-      </Text>
+      <Text class="text-xs text-muted-foreground">{`${total()} documents`}</Text>
       {chargementListe() && entrees() === null ? (
         <Text class="py-4 text-sm text-muted-foreground">Chargement des documents…</Text>
       ) : null}
@@ -202,9 +175,6 @@ function Liste() {
             <SmallButton label="Réessayer" onPress={() => chargerListe()} />
           </View>
         </View>
-      ) : null}
-      {entrees() !== null && affiches() === 0 ? (
-        <Text class="py-4 text-sm text-muted-foreground">Aucun document ne correspond à cette recherche.</Text>
       ) : null}
       <Each of={groupes()} key={(g: GroupeDocs) => g.id}>
         {(g) => (
