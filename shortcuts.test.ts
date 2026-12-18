@@ -1,5 +1,5 @@
 import { describe, expect, test } from "nsh/test";
-import { SHORTCUTS, shortcutItems } from "./shortcuts";
+import { filterShortcuts, SHORTCUTS, shortcutItems, stepShortcut } from "./shortcuts";
 
 describe("shortcuts", () => {
   test("identifiants et touches uniques", () => {
@@ -19,5 +19,23 @@ describe("shortcuts", () => {
     const items = shortcutItems();
     expect(items.find((item) => item.id === "help")?.shortcut).toBe("shift+/");
     expect(items.every((item) => item.label.length > 0 && (item.keywords?.length ?? 0) > 0)).toBe(true);
+  });
+
+  test("filtre les raccourcis sans tenir compte des accents ni des espaces", () => {
+    expect(filterShortcuts("  PROS ").map((shortcut) => shortcut.id)).toEqual(["prospects"]);
+    expect(filterShortcuts("a faire").map((shortcut) => shortcut.id)).toEqual(["faire"]);
+    expect(filterShortcuts("clavier").map((shortcut) => shortcut.id)).toEqual(["help"]);
+    expect(filterShortcuts("introuvable")).toEqual([]);
+    expect(filterShortcuts("")).toHaveLength(SHORTCUTS.length);
+  });
+
+  test("Ctrl+N et Ctrl+P avancent et reculent en bouclant", () => {
+    const tabs = SHORTCUTS.filter((shortcut) => shortcut.group === "Onglets");
+    expect(stepShortcut(tabs, null, 1)?.id).toBe("faire");
+    expect(stepShortcut(tabs, null, -1)?.id).toBe("docs");
+    expect(stepShortcut(tabs, "faire", 1)?.id).toBe("prospects");
+    expect(stepShortcut(tabs, "faire", -1)?.id).toBe("docs");
+    expect(stepShortcut(tabs, "docs", 1)?.id).toBe("faire");
+    expect(stepShortcut([], "faire", 1)).toBeNull();
   });
 });

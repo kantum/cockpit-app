@@ -2,6 +2,7 @@ import {
   createAnimatedValue,
   effect,
   type JSX,
+  keymap,
   lifecycle,
   mount,
   openUrl,
@@ -13,12 +14,12 @@ import {
   View,
   WebView,
 } from "nsh";
-import { AlertDialog, Button, Command, Dialog, Input, Tab, Tabs } from "nsh/base";
+import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { rafraichirDocs } from "./Docs";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
-import { bindShortcuts, SHORTCUTS, type ShortcutId, shortcutItems } from "./shortcuts";
+import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
 import type {
   AppelProspect,
   Etape,
@@ -37,7 +38,6 @@ const onglet = signal("faire");
 const tire = signal(false);
 const ESPACE_SPINNER = 56;
 const tirage = createAnimatedValue(0);
-const SHORTCUT_ITEMS = shortcutItems();
 
 async function actualiser() {
   if (tire()) return;
@@ -534,12 +534,46 @@ function Connexion() {
 
 function Principal() {
   const helpOpen = signal(false);
+  const shortcutQuery = signal("");
+  const shortcutHighlighted = signal<string | null>(null);
+  let palette: CommandRef | undefined;
+
+  const visibleShortcuts = () => filterShortcuts(shortcutQuery());
+  const moveShortcut = (delta: 1 | -1) => {
+    const next = stepShortcut(visibleShortcuts(), shortcutHighlighted(), delta);
+    if (!next) return;
+    shortcutHighlighted.set(next.id);
+    palette?.highlight(next.id);
+  };
+  effect(() => {
+    if (!helpOpen()) return;
+    // Command only binds Up/Down; keep Emacs navigation working in its field.
+    const unbindNext = keymap.bind("ctrl+n", () => moveShortcut(1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    const unbindPrevious = keymap.bind("ctrl+p", () => moveShortcut(-1), {
+      when: "always",
+      repeat: true,
+      overFocused: true,
+    });
+    return () => {
+      unbindNext();
+      unbindPrevious();
+    };
+  });
+
   const runShortcut = (id: ShortcutId) => {
     if (id === "refresh") {
       actualiser();
       return;
     }
     if (id === "help") {
+      const first = filterShortcuts("")[0];
+      shortcutQuery.set("");
+      shortcutHighlighted.set(first?.id ?? null);
+      if (first) palette?.highlight(first.id);
       helpOpen.set(true);
       return;
     }
@@ -640,7 +674,12 @@ function Principal() {
         onOpenChange={({ open }) => helpOpen.set(open)}
       >
         <Command
-          items={SHORTCUT_ITEMS}
+          ref={(ref) => {
+            palette = ref;
+          }}
+          items={shortcutItems(visibleShortcuts())}
+          query={shortcutQuery()}
+          filterable={false}
           autoFocus
           placeholder="Filtrer les raccourcis…"
           accessibilityLabel="Raccourcis clavier"
@@ -659,6 +698,12 @@ function Principal() {
               <Text class="text-xs text-muted-foreground">{entry.id === "help" ? "?" : entry.shortcutLabel}</Text>
             </View>
           )}
+          onQueryChange={({ query }) => {
+            shortcutQuery.set(query);
+            const first = filterShortcuts(query)[0];
+            shortcutHighlighted.set(first?.id ?? null);
+          }}
+          onHighlightChange={({ highlighted }) => shortcutHighlighted.set(highlighted)}
           onCancel={() => helpOpen.set(false)}
           onSelect={({ id }) => {
             const shortcut = SHORTCUTS.find((item) => item.id === id);

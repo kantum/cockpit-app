@@ -58,8 +58,29 @@ export const SHORTCUTS: readonly Shortcut[] = [
   },
 ];
 
-export function shortcutItems(): CommandItem[] {
-  return SHORTCUTS.map((shortcut) => ({
+const normalize = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
+export function filterShortcuts(query: string, shortcuts: readonly Shortcut[] = SHORTCUTS): Shortcut[] {
+  const needle = normalize(query.trim());
+  if (!needle) return [...shortcuts];
+  return shortcuts.filter((shortcut) =>
+    [shortcut.label, ...shortcut.keywords].some((text) => normalize(text).includes(needle)),
+  );
+}
+
+export function stepShortcut(shortcuts: readonly Shortcut[], currentId: string | null, delta: 1 | -1): Shortcut | null {
+  if (!shortcuts.length) return null;
+  const index = shortcuts.findIndex((shortcut) => shortcut.id === currentId);
+  if (index < 0) return shortcuts[delta > 0 ? 0 : shortcuts.length - 1];
+  return shortcuts[(index + delta + shortcuts.length) % shortcuts.length];
+}
+
+export function shortcutItems(shortcuts: readonly Shortcut[] = SHORTCUTS): CommandItem[] {
+  return shortcuts.map((shortcut) => ({
     id: shortcut.id,
     group: shortcut.group,
     label: shortcut.label,
