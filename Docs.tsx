@@ -234,11 +234,14 @@ function Docs() {
   effect(() => {
     if (entrees() === null && !chargementListe() && !erreurListe()) chargerListe();
   });
-  BackHandler.on("press", () => {
-    if (!ouvert()) return false;
-    fermerDocument();
-    return true;
-  });
+  // BackHandler.on n'existe pas sur le web : sans ce garde, l'onglet Docs plante au clic.
+  if (typeof BackHandler.on === "function") {
+    BackHandler.on("press", () => {
+      if (!ouvert()) return false;
+      fermerDocument();
+      return true;
+    });
+  }
   return (
     <If when={ouvert()} else={<Liste />}>
       {() => <Apercu />}
