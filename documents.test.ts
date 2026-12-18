@@ -18,7 +18,7 @@ describe("estCheminDoc", () => {
     expect(estCheminDoc("decisions/adr-001.md")).toBe(true);
     expect(estCheminDoc("journal/2026-01-01.md")).toBe(true);
     expect(estCheminDoc("finance/budget.md")).toBe(true);
-    expect(estCheminDoc(".claude/skills/revue/SKILL.md")).toBe(true);
+    expect(estCheminDoc("docs/skills/revue/SKILL.md")).toBe(true);
   });
 
   test("refuse les traversées, chemins absolus et caractères douteux", () => {
@@ -38,6 +38,8 @@ describe("estCheminDoc", () => {
     expect(estCheminDoc("docs/.cache/guide.md")).toBe(false);
     expect(estCheminDoc(".git/config.md")).toBe(false);
     expect(estCheminDoc(".claude/autre.md")).toBe(false);
+    expect(estCheminDoc(".claude/skills/revue/SKILL.md")).toBe(false);
+    expect(estCheminDoc(".opencode/skills/revue/SKILL.md")).toBe(false);
   });
 
   test("refuse les extensions, dossiers et longueurs invalides", () => {

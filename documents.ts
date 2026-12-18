@@ -16,13 +16,13 @@ const SECTIONS = [
   { id: "decisions", label: "Décisions", prefixe: "decisions/" },
   { id: "journal", label: "Journal", prefixe: "journal/" },
   { id: "finance", label: "Finance", prefixe: "finance/" },
-  { id: "skills", label: "Skills", prefixe: ".claude/skills/" },
+  { id: "skills", label: "Skills", prefixe: "docs/skills/" },
 ];
 const PRESENTATION = [
   { chemin: "AGENTS.md", titre: "Accueil" },
   { chemin: "README.md", titre: "README" },
 ];
-const PREFIXES = ["docs/", "crm/", "decisions/", "journal/", "finance/", ".claude/skills/"];
+const PREFIXES = ["docs/", "crm/", "decisions/", "journal/", "finance/"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
 export function estCheminDoc(chemin: string): boolean {
@@ -31,7 +31,7 @@ export function estCheminDoc(chemin: string): boolean {
   if (/[?%#]/.test(chemin) || [...chemin].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return false;
   const segments = chemin.split("/");
   if (segments.some((s) => !s || s === "." || s === ".." || !SEGMENT.test(s))) return false;
-  if (segments.some((s) => s.startsWith(".") && s !== ".claude")) return false;
+  if (segments.some((s) => s.startsWith("."))) return false;
   const base = segments[segments.length - 1];
   if (!base.endsWith(".md") || base.length <= 3) return false;
   if (PRESENTATION.some((p) => p.chemin === chemin)) return true;
@@ -46,7 +46,11 @@ export function nomDoc(chemin: string): string {
 
 function sectionDe(chemin: string): string {
   if (PRESENTATION.some((p) => p.chemin === chemin)) return "presentation";
-  return SECTIONS.find((s) => s.prefixe && chemin.startsWith(s.prefixe))?.id ?? "autre";
+  return (
+    SECTIONS.filter((s) => s.prefixe && chemin.startsWith(s.prefixe)).sort(
+      (a, b) => (b.prefixe?.length ?? 0) - (a.prefixe?.length ?? 0),
+    )[0]?.id ?? "autre"
+  );
 }
 
 const rangRacine = (chemin: string) => {
@@ -124,7 +128,7 @@ async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
     for (const e of liste) {
       const chemin = `${rel}/${e.name}`;
       if (e.isDirectory()) {
-        if (e.name === "node_modules" || (e.name.startsWith(".") && chemin !== ".claude")) continue;
+        if (e.name === "node_modules" || e.name.startsWith(".")) continue;
         await parcourir(chemin);
       } else if (estCheminDoc(chemin)) {
         chemins.push(chemin);
