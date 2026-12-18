@@ -1,25 +1,42 @@
-// Cockpit durot : l'app du dirigeant (Android, Mac, web sur
-// https://cockpit.durot.co), cliente du service cockpit.durot.co. Elle montre
-// ce qu'il y a à faire (appels, emails à valider, réponses, demandes), les
-// prospects, les workflows et les documents du repo, et applique les décisions
-// par le service, qui les commite dans kantum/agence.
-
-import { createAnimatedValue, effect, keymap, lifecycle, mount, openUrl, platform, signal, Scroll, Text, UrlScheme, View, WebView } from "nsh";
+import {
+  createAnimatedValue,
+  effect,
+  type JSX,
+  keymap,
+  lifecycle,
+  mount,
+  openUrl,
+  platform,
+  Scroll,
+  signal,
+  Text,
+  UrlScheme,
+  View,
+  WebView,
+} from "nsh";
 import { AlertDialog, Button, Input, Tab, Tabs } from "nsh/base";
-import { badge, demarrerNotifications } from "./notifications";
-import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { rafraichirDocs } from "./Docs";
+import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
+import { badge, demarrerNotifications } from "./notifications";
+import type {
+  AppelProspect,
+  Etape,
+  Etat,
+  FinParcours,
+  Lien,
+  ParcoursProspect,
+  ResumeFiche,
+  WorkflowRun,
+} from "./types";
 
-const etat = signal<any>(null);
+const etat = signal<Etat | null>(null);
 const erreur = signal<string | null>(null);
 const occupe = signal(false);
 const onglet = signal("faire");
-// Actualisation (tirer vers le bas, Cmd+R, retour dans l'app) : la liste
-// descend et laisse sous l'en-tête la place d'un spinner dessiné par l'app.
 const tire = signal(false);
 const ESPACE_SPINNER = 56;
-const tirage = createAnimatedValue(0); // de combien la liste est tirée
+const tirage = createAnimatedValue(0);
 
 async function actualiser() {
   if (tire()) return;
@@ -31,15 +48,13 @@ async function actualiser() {
   }
 }
 
-// silencieux : mise à jour en arrière-plan (retour dans l'app, notification),
-// sans griser les boutons ni effacer une erreur affichée.
 async function charger(silencieux = false) {
   if (!silencieux) {
     occupe.set(true);
     erreur.set(null);
   }
   try {
-    const e = await appel("/api/etat");
+    const e = await appel<Etat>("/api/etat");
     etat.set(e);
     badge(e);
     demarrerNotifications(() => charger(true));
@@ -78,19 +93,26 @@ const ouvrir = (url?: string | null) => {
   if (url) openUrl(url).catch((e) => erreur.set(String(e?.message ?? e)));
 };
 
-// --- Éléments communs ---
-
 function Bouton(props: { label: string; onPress: () => void; ton?: "principal" | "danger" | "neutre" }) {
-  const fond = props.ton === "danger" ? "bg-red-600 active:bg-red-700" : props.ton === "neutre" ? "bg-muted active:bg-muted/80" : "bg-blue-600 active:bg-blue-700";
+  const fond =
+    props.ton === "danger"
+      ? "bg-red-600 active:bg-red-700"
+      : props.ton === "neutre"
+        ? "bg-muted active:bg-muted/80"
+        : "bg-blue-600 active:bg-blue-700";
   const texte = props.ton === "neutre" ? "text-foreground" : props.ton === "danger" ? "text-white" : "text-white";
   return (
-    <Button onPress={props.onPress} disabled={occupe()} class={`cursor-pointer rounded-(--radius) px-3 py-2 disabled:cursor-default disabled:opacity-50 ${fond}`}>
+    <Button
+      onPress={props.onPress}
+      disabled={occupe()}
+      class={`cursor-pointer rounded-(--radius) px-3 py-2 disabled:cursor-default disabled:opacity-50 ${fond}`}
+    >
       <Text class={`text-sm font-medium ${texte}`}>{props.label}</Text>
     </Button>
   );
 }
 
-function Carte(props: { children: any }) {
+function Carte(props: { children: JSX.Element }) {
   return <View class="gap-2 rounded-xl border border-border bg-card p-3">{props.children}</View>;
 }
 
@@ -103,11 +125,10 @@ function Titre(props: { texte: string; nombre?: number }) {
   );
 }
 
-const Discret = (props: { texte?: string | null }) => (props.texte ? <Text class="text-sm text-muted-foreground">{props.texte}</Text> : null);
+const Discret = (props: { texte?: string | null }) =>
+  props.texte ? <Text class="text-sm text-muted-foreground">{props.texte}</Text> : null;
 
-const extrait = (t?: string, n = 400) => (t && t.length > n ? `${t.slice(0, n)}…` : t ?? "");
-
-// --- À faire ---
+const extrait = (t?: string | null, n = 400) => (t && t.length > n ? `${t.slice(0, n)}…` : (t ?? ""));
 
 const RESULTATS = [
   { id: "email", label: "Email obtenu (saisi dans la note)" },
@@ -119,38 +140,44 @@ const RESULTATS = [
   { id: "stop", label: "Ne plus contacter" },
 ];
 
-// Boutons de la présence en ligne du prospect (calculés par le service).
-function Liens(props: { liens?: any[] }) {
+function Liens(props: { liens?: Lien[] }) {
   return (
     <View class="flex-row flex-wrap gap-2">
-      <Each of={props.liens ?? []} key={(l: any) => l.type}>
-        {(l) => <Bouton label={l().label} ton={l().type === "telephone" ? "principal" : "neutre"} onPress={() => ouvrir(l().url)} />}
+      <Each of={props.liens ?? []} key={(l) => l.type}>
+        {(l) => (
+          <Bouton
+            label={l().label}
+            ton={l().type === "telephone" ? "principal" : "neutre"}
+            onPress={() => ouvrir(l().url)}
+          />
+        )}
       </Each>
     </View>
   );
 }
 
-// Fiche du CRM mise en forme : les champs remplis, puis l'historique et les notes.
 function mettreEnForme(texte: string) {
   const m = texte.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
   const champs = (m?.[1] ?? "")
     .split("\n")
     .map((l) => l.match(/^([a-z_]+):\s*(.*)$/))
-    .filter((x): x is RegExpMatchArray => !!x && x[2].trim() !== "" && !["slug", "nom", "google_place_id", "siren", "naf"].includes(x[1]))
+    .filter(
+      (x): x is RegExpMatchArray =>
+        !!x && x[2].trim() !== "" && !["slug", "nom", "google_place_id", "siren", "naf"].includes(x[1]),
+    )
     .map((x) => `${x[1].replace(/_/g, " ")} : ${x[2].replace(/^"|"$/g, "")}`);
   const corps = texte.slice(m ? m[0].length : 0).trim();
   return [champs.join("\n"), corps].filter(Boolean).join("\n\n");
 }
 
-// Aperçu de la fiche, qui se déroule pour la fiche complète (chargée à la demande).
-function Fiche(props: { slug: string; apercu?: string }) {
+function Fiche(props: { slug: string; apercu?: string | null }) {
   const ouvert = signal(false);
   const texte = signal<string | null>(null);
   const basculer = async () => {
     ouvert.set(!ouvert());
     if (!ouvert() || texte() != null) return;
     try {
-      const r = await appel(`/api/fiches/${props.slug}`);
+      const r = await appel<{ texte?: unknown }>(`/api/fiches/${props.slug}`);
       texte.set(mettreEnForme(String(r.texte ?? "")));
     } catch (e) {
       if (!(e instanceof NonConnecte)) texte.set(`Fiche indisponible : ${String((e as Error).message ?? e)}`);
@@ -158,45 +185,58 @@ function Fiche(props: { slug: string; apercu?: string }) {
   };
   return (
     <View class="gap-1">
-      {ouvert() ? <Text class="text-sm text-foreground">{texte() ?? "Chargement de la fiche…"}</Text> : <Discret texte={extrait(props.apercu, 240)} />}
+      {ouvert() ? (
+        <Text class="text-sm text-foreground">{texte() ?? "Chargement de la fiche…"}</Text>
+      ) : (
+        <Discret texte={extrait(props.apercu, 240)} />
+      )}
       <Button onPress={basculer} class="cursor-pointer self-start py-1">
-        <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Réduire la fiche" : "Voir la fiche complète"}</Text>
+        <Text class="text-sm font-medium text-blue-600">
+          {ouvert() ? "Réduire la fiche" : "Voir la fiche complète"}
+        </Text>
       </Button>
     </View>
   );
 }
 
-// Parcours du prospect (le « stepper ») : une pastille par étape, de
-// « Identifié » à « En ligne », calculé par le service (scripts/etapes.mjs).
-// Se déroule en frise verticale avec les dates.
 const COULEUR_ETAPE: Record<string, string> = {
-  "fait": "bg-blue-600 border-blue-600",
+  fait: "bg-blue-600 border-blue-600",
   "en-cours": "bg-background border-blue-600",
   "à-faire": "bg-background border-border",
-  "sautée": "bg-muted border-muted",
+  sautée: "bg-muted border-muted",
 };
 
-function Parcours(props: { p: any }) {
+type ProspectParcours = {
+  slug: string;
+  nom: string;
+  demo_url?: string | null;
+  parcours?: ParcoursProspect | null;
+};
+
+function Parcours(props: { p: ProspectParcours }) {
   const ouvert = signal(false);
-  const etapes = () => props.p.parcours?.etapes ?? [];
-  const fin = () => props.p.parcours?.fin;
-  const enCours = () => etapes().find((e: any) => e.etat === "en-cours");
-  const faites = () => etapes().filter((e: any) => e.etat === "fait").length;
-  const resume = () =>
-    fin()
-      ? `${fin().label}${fin().detail ? ` · ${fin().detail}` : ""}`
-      : enCours()
-        ? `Étape ${faites() + 1}/${etapes().length} : ${enCours().label}${enCours().detail ? ` (${enCours().detail})` : ""}`
-        : `${faites()}/${etapes().length} étapes`;
+  const etapes = (): Etape[] => props.p.parcours?.etapes ?? [];
+  const fin = (): FinParcours | null | undefined => props.p.parcours?.fin;
+  const enCours = (): Etape | undefined => etapes().find((e) => e.etat === "en-cours");
+  const faites = () => etapes().filter((e) => e.etat === "fait").length;
+  const resume = () => {
+    const f = fin();
+    const enc = enCours();
+    if (f) return `${f.label}${f.detail ? ` · ${f.detail}` : ""}`;
+    if (enc) return `Étape ${faites() + 1}/${etapes().length} : ${enc.label}${enc.detail ? ` (${enc.detail})` : ""}`;
+    return `${faites()}/${etapes().length} étapes`;
+  };
   if (!etapes().length) return null;
   return (
     <View class="gap-1">
       <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer gap-1">
         <View class="flex-row items-center">
-          <Each of={etapes()} key={(e: any) => e.id}>
+          <Each of={etapes()} key={(e) => e.id}>
             {(e) => (
               <View class={`flex-row items-center ${e().id !== "trouve" ? "flex-1" : ""}`}>
-                {e().id !== "trouve" ? <View class={`h-0.5 flex-1 ${e().etat === "fait" ? "bg-blue-600" : "bg-border"}`} /> : null}
+                {e().id !== "trouve" ? (
+                  <View class={`h-0.5 flex-1 ${e().etat === "fait" ? "bg-blue-600" : "bg-border"}`} />
+                ) : null}
                 <View class={`h-3 w-3 rounded-full border-2 ${COULEUR_ETAPE[e().etat] ?? ""}`} />
               </View>
             )}
@@ -207,17 +247,21 @@ function Parcours(props: { p: any }) {
       </Button>
       {ouvert() ? (
         <View class="gap-1 rounded-xl bg-muted/50 p-2">
-          <Each of={etapes()} key={(e: any) => e.id}>
+          <Each of={etapes()} key={(e) => e.id}>
             {(e) => (
               <View class="flex-row items-center gap-2">
                 <View class={`h-3 w-3 rounded-full border-2 ${COULEUR_ETAPE[e().etat] ?? ""}`} />
-                <Text class={`flex-1 text-sm ${e().etat === "sautée" || e().etat === "à-faire" ? "text-muted-foreground" : "text-foreground"} ${e().etat === "en-cours" ? "font-semibold" : ""}`}>
+                <Text
+                  class={`flex-1 text-sm ${e().etat === "sautée" || e().etat === "à-faire" ? "text-muted-foreground" : "text-foreground"} ${e().etat === "en-cours" ? "font-semibold" : ""}`}
+                >
                   {[e().label, e().date, e().detail].filter(Boolean).join(" · ")}
                 </Text>
               </View>
             )}
           </Each>
-          {fin() ? <Text class="text-sm font-semibold text-red-600">{`✕ ${[fin().label, fin().date, fin().detail].filter(Boolean).join(" · ")}`}</Text> : null}
+          {fin() ? (
+            <Text class="text-sm font-semibold text-red-600">{`✕ ${[fin()?.label, fin()?.date, fin()?.detail].filter(Boolean).join(" · ")}`}</Text>
+          ) : null}
         </View>
       ) : null}
       {props.p.parcours?.suivante === "relue" && props.p.demo_url ? (
@@ -225,7 +269,12 @@ function Parcours(props: { p: any }) {
           <Bouton label="Ouvrir la démo" ton="neutre" onPress={() => ouvrir(props.p.demo_url)} />
           <Bouton
             label="J'ai relu la démo"
-            onPress={async () => (await confirmer(`Démo de ${props.p.nom} relue ?`, "Tout est juste : nom, téléphone, adresse, photos, prix, liens.")) && agir(`/api/relectures/${props.p.slug}`, {})}
+            onPress={async () =>
+              (await confirmer(
+                `Démo de ${props.p.nom} relue ?`,
+                "Tout est juste : nom, téléphone, adresse, photos, prix, liens.",
+              )) && agir(`/api/relectures/${props.p.slug}`, {})
+            }
           />
         </View>
       ) : null}
@@ -233,13 +282,13 @@ function Parcours(props: { p: any }) {
   );
 }
 
-function Appel(props: { a: any }) {
+function Appel(props: { a: AppelProspect }) {
   const note = signal("");
   const choix = signal(false);
   const noter = async (resultat: string) => {
     choix.set(false);
     const n = note().trim();
-    const corps: any = { resultat };
+    const corps: { resultat: string; email?: string; note?: string } = { resultat };
     if (resultat === "email") corps.email = n;
     else if (n) corps.note = n;
     await agir(`/api/appels/${props.a.slug}`, corps);
@@ -247,7 +296,17 @@ function Appel(props: { a: any }) {
   return (
     <Carte>
       <Text class="font-semibold text-foreground">{props.a.nom}</Text>
-      <Discret texte={[props.a.metier, props.a.ville, props.a.telephone, props.a.statut, props.a.score != null ? `score ${props.a.score}` : null].filter(Boolean).join(" · ")} />
+      <Discret
+        texte={[
+          props.a.metier,
+          props.a.ville,
+          props.a.telephone,
+          props.a.statut,
+          props.a.score != null ? `score ${props.a.score}` : null,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
+      />
       <Parcours p={props.a} />
       <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
       <Liens liens={props.a.liens} />
@@ -262,8 +321,10 @@ function Appel(props: { a: any }) {
         <View class="gap-2 rounded-xl border border-border p-2">
           <Text class="text-sm font-medium text-foreground">Résultat de l'appel</Text>
           <View class="flex-row flex-wrap gap-2">
-            <Each of={RESULTATS} key={(r: any) => r.id}>
-              {(r) => <Bouton label={r().label} ton={r().id === "stop" ? "danger" : "neutre"} onPress={() => noter(r().id)} />}
+            <Each of={RESULTATS} key={(r) => r.id}>
+              {(r) => (
+                <Bouton label={r().label} ton={r().id === "stop" ? "danger" : "neutre"} onPress={() => noter(r().id)} />
+              )}
             </Each>
           </View>
           <Bouton label="Annuler" ton="neutre" onPress={() => choix.set(false)} />
@@ -276,57 +337,87 @@ function Appel(props: { a: any }) {
 }
 
 function AFaire() {
-  const f = () => etat()?.aFaire ?? {};
+  const f = () => etat()?.aFaire;
   return (
     <View class="gap-2">
-      <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f().appels ?? []).length} />
-      <Each of={f().appels ?? []} key={(a: any) => a.slug}>
+      <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f()?.appels ?? []).length} />
+      <Each of={f()?.appels ?? []} key={(a) => a.slug}>
         {(a) => <Appel a={a()} />}
       </Each>
 
-      <Titre texte="Emails à valider" nombre={(f().emailsAValider ?? []).length} />
-      <Each of={f().emailsAValider ?? []} key={(e: any) => e.fichier}>
+      <Titre texte="Emails à valider" nombre={(f()?.emailsAValider ?? []).length} />
+      <Each of={f()?.emailsAValider ?? []} key={(e) => e.fichier}>
         {(e) => (
           <Carte>
             <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
             <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
             <Text class="text-sm text-foreground">{extrait(e().corps, 1200)}</Text>
             <View class="flex-row gap-2">
-              <Bouton label="Valider" onPress={async () => (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) && agir(`/api/emails/${e().fichier}`, { decision: "valider" })} />
-              <Bouton label="Refuser" ton="danger" onPress={async () => (await confirmer("Refuser cet email ?")) && agir(`/api/emails/${e().fichier}`, { decision: "refuser" })} />
+              <Bouton
+                label="Valider"
+                onPress={async () =>
+                  (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) &&
+                  agir(`/api/emails/${e().fichier}`, { decision: "valider" })
+                }
+              />
+              <Bouton
+                label="Refuser"
+                ton="danger"
+                onPress={async () =>
+                  (await confirmer("Refuser cet email ?")) &&
+                  agir(`/api/emails/${e().fichier}`, { decision: "refuser" })
+                }
+              />
             </View>
           </Carte>
         )}
       </Each>
 
-      <Titre texte="Réponses reçues" nombre={(f().reponses ?? []).length} />
-      <Each of={f().reponses ?? []} key={(r: any) => r.fichier}>
+      <Titre texte="Réponses reçues" nombre={(f()?.reponses ?? []).length} />
+      <Each of={f()?.reponses ?? []} key={(r) => r.fichier}>
         {(r) => (
           <Carte>
             <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
             <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
             <Text class="text-sm text-foreground">{extrait(r().texte, 1200)}</Text>
-            <Bouton label="Marquer comme traitée" ton="neutre" onPress={() => agir(`/api/reponses/${r().fichier}`, {})} />
+            <Bouton
+              label="Marquer comme traitée"
+              ton="neutre"
+              onPress={() => agir(`/api/reponses/${r().fichier}`, {})}
+            />
           </Carte>
         )}
       </Each>
 
-      <Titre texte="Demandes des agents" nombre={(f().demandes ?? []).length} />
-      <Each of={f().demandes ?? []} key={(d: any) => d.fichier}>
+      <Titre texte="Demandes des agents" nombre={(f()?.demandes ?? []).length} />
+      <Each of={f()?.demandes ?? []} key={(d) => d.fichier}>
         {(d) => (
           <Carte>
             <Text class="font-semibold text-foreground">{d().titre}</Text>
             <Text class="text-sm text-foreground">{extrait(d().texte, 1500)}</Text>
             <View class="flex-row gap-2">
-              <Bouton label="Valider" onPress={async () => (await confirmer(`Valider : ${d().titre} ?`)) && agir(`/api/demandes/${d().fichier}`, { decision: "validée" })} />
-              <Bouton label="Refuser" ton="danger" onPress={async () => (await confirmer(`Refuser : ${d().titre} ?`)) && agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })} />
+              <Bouton
+                label="Valider"
+                onPress={async () =>
+                  (await confirmer(`Valider : ${d().titre} ?`)) &&
+                  agir(`/api/demandes/${d().fichier}`, { decision: "validée" })
+                }
+              />
+              <Bouton
+                label="Refuser"
+                ton="danger"
+                onPress={async () =>
+                  (await confirmer(`Refuser : ${d().titre} ?`)) &&
+                  agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })
+                }
+              />
             </View>
           </Carte>
         )}
       </Each>
 
-      <Titre texte="Relances dues" nombre={(f().actionsDues ?? []).length} />
-      <Each of={f().actionsDues ?? []} key={(p: any) => p.slug}>
+      <Titre texte="Relances dues" nombre={(f()?.actionsDues ?? []).length} />
+      <Each of={f()?.actionsDues ?? []} key={(p) => p.slug}>
         {(p) => (
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
@@ -338,16 +429,15 @@ function AFaire() {
   );
 }
 
-// --- Prospects ---
-
 function Prospects() {
   const voirPerdus = signal(false);
-  const liste = () => (etat()?.fiches ?? []).filter((p: any) => voirPerdus() || !["perdu", "opposé"].includes(p.statut));
-  const compte = () => Object.entries(etat()?.parStatut ?? {}).filter(([, n]) => (n as number) > 0);
+  const liste = (): ResumeFiche[] =>
+    (etat()?.fiches ?? []).filter((p) => voirPerdus() || !["perdu", "opposé"].includes(p.statut));
+  const compte = (): [string, number][] => Object.entries(etat()?.parStatut ?? {}).filter(([, n]) => n > 0);
   return (
     <View class="gap-2">
       <View class="mt-4 flex-row flex-wrap gap-2">
-        <Each of={compte()} key={(c: any) => c[0]}>
+        <Each of={compte()} key={(c) => c[0]}>
           {(c) => (
             <View class="rounded-(--radius) bg-muted px-3 py-1">
               <Text class="text-sm text-foreground">{`${c()[0]} : ${c()[1]}`}</Text>
@@ -355,12 +445,20 @@ function Prospects() {
           )}
         </Each>
       </View>
-      <Bouton label={voirPerdus() ? "Cacher les perdus" : "Voir aussi les perdus"} ton="neutre" onPress={() => voirPerdus.set(!voirPerdus())} />
-      <Each of={liste()} key={(p: any) => p.slug}>
+      <Bouton
+        label={voirPerdus() ? "Cacher les perdus" : "Voir aussi les perdus"}
+        ton="neutre"
+        onPress={() => voirPerdus.set(!voirPerdus())}
+      />
+      <Each of={liste()} key={(p) => p.slug}>
         {(p) => (
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
-            <Discret texte={[p().statut, p().metier, p().ville, p().score != null ? `score ${p().score}` : null, p().canal].filter(Boolean).join(" · ")} />
+            <Discret
+              texte={[p().statut, p().metier, p().ville, p().score != null ? `score ${p().score}` : null, p().canal]
+                .filter(Boolean)
+                .join(" · ")}
+            />
             <Parcours p={p()} />
             <Fiche slug={p().slug} apercu={p().motif} />
             <Liens liens={p().liens} />
@@ -371,8 +469,6 @@ function Prospects() {
   );
 }
 
-// --- Workflows ---
-
 const LANCABLES = [
   { nom: "recevoir", label: "Lire les boîtes mail" },
   { nom: "qualifier", label: "Qualifier les prospects" },
@@ -381,8 +477,13 @@ const LANCABLES = [
 ];
 
 function Workflows() {
-  const run = (nom: string) => etat()?.workflows?.[nom];
-  const resume = (r: any) => (r ? `${r.conclusion ?? r.statut} · ${String(r.date ?? "").slice(0, 16).replace("T", " ")} · ${r.evenement}` : "jamais lancé");
+  const run = (nom: string): WorkflowRun | undefined => etat()?.workflows?.[nom];
+  const resume = (r: WorkflowRun | undefined) =>
+    r
+      ? `${r.conclusion ?? r.statut} · ${String(r.date ?? "")
+          .slice(0, 16)
+          .replace("T", " ")} · ${r.evenement}`
+      : "jamais lancé";
   return (
     <View class="gap-2">
       <Titre texte="Workflows" />
@@ -392,8 +493,15 @@ function Workflows() {
             <Text class="font-semibold text-foreground">{w().label}</Text>
             <Discret texte={`Dernier : ${resume(run(w().nom))}`} />
             <View class="flex-row gap-2">
-              <Bouton label="Lancer" onPress={async () => (await confirmer(`Lancer « ${w().label} » ?`)) && agir(`/api/workflows/${w().nom}`, {})} />
-              {run(w().nom)?.url ? <Bouton label="Voir sur GitHub" ton="neutre" onPress={() => ouvrir(run(w().nom).url)} /> : null}
+              <Bouton
+                label="Lancer"
+                onPress={async () =>
+                  (await confirmer(`Lancer « ${w().label} » ?`)) && agir(`/api/workflows/${w().nom}`, {})
+                }
+              />
+              {run(w().nom)?.url ? (
+                <Bouton label="Voir sur GitHub" ton="neutre" onPress={() => ouvrir(run(w().nom)?.url)} />
+              ) : null}
             </View>
           </Carte>
         )}
@@ -401,8 +509,6 @@ function Workflows() {
     </View>
   );
 }
-
-// --- Écrans ---
 
 function Connexion() {
   return (
@@ -427,25 +533,38 @@ function Connexion() {
 
 function Principal() {
   const tab = (valeur: string, label: string) => (
-    <Tab selected={onglet() === valeur} onPress={() => onglet.set(valeur)} class="group flex-1 cursor-pointer items-center rounded-(--radius) px-2 py-2">
+    <Tab
+      selected={onglet() === valeur}
+      onPress={() => onglet.set(valeur)}
+      class="group flex-1 cursor-pointer items-center rounded-(--radius) px-2 py-2"
+    >
       <Text class="text-sm text-muted-foreground group-selected:text-foreground">{label}</Text>
     </Tab>
   );
-  // L'en-tête flotte au-dessus de la liste, qui défile dessous ; une cale en
-  // haut du contenu laisse sa place.
+  // L'en-tête flotte au-dessus de la liste : une cale en haut du contenu laisse sa place.
   return (
     <View class="flex-1 bg-background">
       <Scroll
         class="absolute inset-0"
-        
         refreshing={tire()}
         refreshIndicator={{ height: ESPACE_SPINNER }}
         pullValue={tirage}
         onRefresh={actualiser}
       >
         <View class="pt-[calc(env(safe-area-inset-top)+120px)]" />
-        <View selectable={platform.os !== "android" && platform.os !== "ios"} class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]">
-          {onglet() === "faire" ? <AFaire /> : onglet() === "prospects" ? <Prospects /> : onglet() === "workflows" ? <Workflows /> : <Docs />}
+        <View
+          selectable={platform.os !== "android" && platform.os !== "ios"}
+          class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]"
+        >
+          {onglet() === "faire" ? (
+            <AFaire />
+          ) : onglet() === "prospects" ? (
+            <Prospects />
+          ) : onglet() === "workflows" ? (
+            <Workflows />
+          ) : (
+            <Docs />
+          )}
         </View>
       </Scroll>
       <View class="pointer-events-none absolute top-0 left-0 right-0 items-center pt-[calc(env(safe-area-inset-top)+120px)]">
@@ -456,18 +575,23 @@ function Principal() {
           <View class="h-6 w-6 animate-spin rounded-full border-2 border-muted border-t-blue-600" />
         </View>
       </View>
-      <View
-        class="absolute top-0 left-0 right-0 border-b border-border/60 bg-background/80 backdrop-blur-xl pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-3"
-      >
+      <View class="absolute top-0 left-0 right-0 border-b border-border/60 bg-background/80 backdrop-blur-xl pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] pb-3">
         <View class="flex-row items-center justify-between gap-2 px-4 pt-3">
           <View>
             <Text class="text-xl font-semibold text-foreground">Cockpit durot</Text>
-            <Discret texte={occupe() ? "Chargement…" : etat() ? `État du ${etat().date}` : ""} />
+            <Discret texte={occupe() ? "Chargement…" : etat()?.date ? `État du ${etat()?.date}` : ""} />
           </View>
-          <Bouton label="Déconnexion" ton="neutre" onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()} />
+          <Bouton
+            label="Déconnexion"
+            ton="neutre"
+            onPress={async () => (await confirmer("Se déconnecter ?")) && oublierJeton()}
+          />
         </View>
         <View class="px-4 pt-3">
-          <Tabs class="flex-row self-stretch gap-1 rounded-xl bg-muted p-1" indicatorClass="inset-y-1 rounded-(--radius) bg-background">
+          <Tabs
+            class="flex-row self-stretch gap-1 rounded-xl bg-muted p-1"
+            indicatorClass="inset-y-1 rounded-(--radius) bg-background"
+          >
             {tab("faire", "À faire")}
             {tab("prospects", "Prospects")}
             {tab("workflows", "Workflows")}
@@ -498,7 +622,6 @@ function App() {
   // Sur le web, la page n'est servie qu'après la connexion Cloudflare Access :
   // la session existe sans jeton dans l'app.
   const session = () => estWeb || !!jeton();
-  // Revenir dans l'app (depuis l'arrière-plan) recharge l'état.
   let etaitActive = true;
   effect(() => {
     const active = lifecycle() === "active";
@@ -515,10 +638,13 @@ function App() {
     onglet.set(["prospects", "workflows", "docs"].includes(cible) ? cible : "faire");
     if (session()) charger(true);
   });
-  // Cmd+R (Ctrl+R ailleurs) recharge, comme un navigateur.
   demarrerMajs();
-  keymap.bind("mod+r", () => { if (session()) actualiser(); });
-  chargerJeton().then(() => { if (session()) charger(); });
+  keymap.bind("mod+r", () => {
+    if (session()) actualiser();
+  });
+  chargerJeton().then(() => {
+    if (session()) charger();
+  });
   return (
     <If when={pret()} else={<View class="flex-1 bg-background" />}>
       {() => (

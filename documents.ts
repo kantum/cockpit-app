@@ -1,9 +1,5 @@
-// Documents Markdown du repo kantum/agence pour l'onglet Docs. Sur un poste
-// avec le dépôt local (~/git/agence), les fichiers sont lus sur le disque ;
-// ailleurs (Android, Mac sans dépôt), le service du cockpit les sert par l'API.
-
-import { platform } from "nsh";
 import fs from "fs/promises";
+import { platform } from "nsh";
 import os from "os";
 import { join } from "path";
 import { appel } from "./api";
@@ -29,12 +25,10 @@ const PRESENTATION = [
 const PREFIXES = ["docs/", "crm/", "decisions/", "journal/", "finance/", ".claude/skills/"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
-// Même règle que le service (cockpit/api/src/docs.mjs) : chemin relatif en
-// .md minuscule, dans un dossier autorisé, sans traversée ni caractère douteux.
 export function estCheminDoc(chemin: string): boolean {
   if (typeof chemin !== "string" || !chemin || chemin.length > 400) return false;
   if (chemin.startsWith("/") || chemin.includes("\\") || chemin.includes("//")) return false;
-  if (/[\u0000-\u001f\u007f?%#]/.test(chemin)) return false;
+  if (/[?%#]/.test(chemin) || [...chemin].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return false;
   const segments = chemin.split("/");
   if (segments.some((s) => !s || s === "." || s === ".." || !SEGMENT.test(s))) return false;
   if (segments.some((s) => s.startsWith(".") && s !== ".claude")) return false;
@@ -68,7 +62,9 @@ export function grouperParSection(entrees: EntreeDoc[]): GroupeDocs[] {
     liste.push(e);
     parSection.set(e.section, liste);
   }
-  const groupes = SECTIONS.map((s) => ({ id: s.id, label: s.label, docs: parSection.get(s.id) ?? [] })).filter((g) => g.docs.length);
+  const groupes = SECTIONS.map((s) => ({ id: s.id, label: s.label, docs: parSection.get(s.id) ?? [] })).filter(
+    (g) => g.docs.length,
+  );
   const autres = parSection.get("autre") ?? [];
   if (autres.length) groupes.push({ id: "autre", label: "Autres", docs: autres });
   return groupes;
@@ -79,8 +75,6 @@ export function sansFrontmatter(texte: string): string {
   return md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
-// Titre d'un document : premier « # », sinon titre/nom du frontmatter, sinon
-// le nom du fichier — même règle que le service.
 export function titreDoc(chemin: string, texte: string): string {
   const md = sansFrontmatter(texte);
   const heading = md.match(/^#\s+(.+?)\s*#*\s*$/m);
@@ -121,7 +115,7 @@ async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
     } catch {}
   }
   const parcourir = async (rel: string) => {
-    let liste: any[];
+    let liste: Array<{ name: string; isDirectory(): boolean }>;
     try {
       liste = await fs.readdir(join(racine, rel), { withFileTypes: true });
     } catch {
@@ -165,14 +159,20 @@ export async function chargerEntrees(force = false): Promise<EntreeDoc[]> {
       // Lecture locale impossible : on passe par le service.
     }
   }
-  const r = await appel("/api/docs");
-  const liste: EntreeDoc[] = (Array.isArray(r?.entrees) ? r.entrees : [])
-    .filter((e: any) => typeof e?.chemin === "string" && estCheminDoc(e.chemin))
-    .map((e: any): EntreeDoc => ({
+  const r = await appel<{ entrees?: unknown }>("/api/docs");
+  type EntreeBrute = { chemin: string; titre?: unknown; section?: unknown };
+  const estEntreeBrute = (e: unknown): e is EntreeBrute => {
+    if (typeof e !== "object" || e === null) return false;
+    const candidat = e as { chemin?: unknown };
+    return typeof candidat.chemin === "string" && estCheminDoc(candidat.chemin);
+  };
+  const liste: EntreeDoc[] = (Array.isArray(r?.entrees) ? r.entrees : []).filter(estEntreeBrute).map(
+    (e): EntreeDoc => ({
       chemin: e.chemin,
       titre: typeof e.titre === "string" && e.titre ? e.titre : nomDoc(e.chemin),
       section: typeof e.section === "string" ? e.section : sectionDe(e.chemin),
-    }));
+    }),
+  );
   liste.sort((a, b) => comparerDocs(a.chemin, b.chemin));
   cacheEntrees = liste;
   return liste;
@@ -195,8 +195,10 @@ export async function lireDoc(chemin: string, force = false): Promise<Doc> {
       // Fichier absent ou illisible localement : le service répondra (ou 404).
     }
   }
-  const r = await appel(`/api/docs/fichier?chemin=${encodeURIComponent(chemin)}`);
-  const brut = String(r?.markdown ?? "");
+  const r = await appel<{ markdown?: unknown; titre?: unknown }>(
+    `/api/docs/fichier?chemin=${encodeURIComponent(chemin)}`,
+  );
+  const brut = typeof r?.markdown === "string" ? r.markdown : "";
   const doc = {
     chemin,
     titre: typeof r?.titre === "string" && r.titre ? r.titre : titreDoc(chemin, brut),
@@ -206,8 +208,6 @@ export async function lireDoc(chemin: string, force = false): Promise<Doc> {
   return doc;
 }
 
-// Lien pressé dans un document : URL externe, ou autre document du repo
-// (chemin relatif résolu depuis le dossier du document courant).
 export function resoudreLien(cheminCourant: string, brut: string, connus?: ReadonlySet<string>): LienResolu | null {
   const url = String(brut ?? "").trim();
   if (!url) return null;
@@ -239,9 +239,7 @@ export function resoudreLien(cheminCourant: string, brut: string, connus?: Reado
   }
   const chemin = sortie.join("/");
   if (!chemin) return null;
-  const candidats = chemin.endsWith(".md")
-    ? [chemin]
-    : [`${chemin}.md`, `${chemin}/README.md`, `${chemin}/AGENTS.md`];
+  const candidats = chemin.endsWith(".md") ? [chemin] : [`${chemin}.md`, `${chemin}/README.md`, `${chemin}/AGENTS.md`];
   const choisi = connus ? candidats.find((c) => connus.has(c)) : candidats.find(estCheminDoc);
   return choisi ? { type: "doc", chemin: choisi } : null;
 }

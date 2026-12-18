@@ -1,16 +1,4 @@
-// Accès au service du cockpit (cockpit.durot.co), protégé par Cloudflare Access.
-//
-// Sur le web, la page et l'API ont la même origine : Cloudflare Access protège
-// la page elle-même et son cookie de session authentifie les appels à /api/…
-// (aucun jeton n'est manipulé par l'app). En développement local (`nsh run
-// App.tsx --target web`), l'app appelle le service local (wrangler dev) sur
-// localhost:8787.
-//
-// Sur Android et Mac, l'app garde le jeton Access obtenu à la connexion et
-// l'envoie dans l'en-tête cf-access-token ; sans jeton valable, Access
-// redirige vers sa page de connexion, et l'app redemande la connexion.
-
-import { Storage, UrlScheme, platform, signal } from "nsh";
+import { platform, Storage, signal, UrlScheme } from "nsh";
 
 export const SERVICE = "https://cockpit.durot.co";
 export const estWeb = platform.os === "web";
@@ -20,8 +8,7 @@ const SERVICE_LOCAL = "http://localhost:8787";
 export const jeton = signal<string | null>(null);
 export const pret = signal(false);
 
-// Le serveur de développement web de nsh sert la page sur 127.0.0.1/localhost.
-// Là seulement, le service local sans Access écoute sur localhost:8787.
+// Le service local sans Access n'écoute que sur la machine de développement.
 export function estWebLocal(): boolean {
   if (!estWeb) return false;
   try {
@@ -88,7 +75,7 @@ export async function oublierJeton() {
 
 export class NonConnecte extends Error {}
 
-export async function appel(chemin: string, corps?: unknown): Promise<any> {
+export async function appel<T = unknown>(chemin: string, corps?: unknown): Promise<T> {
   const j = jeton();
   if (!estWeb && !j) throw new NonConnecte("non connecté");
   const entetes: Record<string, string> = {};
@@ -127,7 +114,13 @@ export async function appel(chemin: string, corps?: unknown): Promise<any> {
     await oublierJeton();
     throw new NonConnecte("session expirée");
   }
-  const json = await r.json();
-  if (!r.ok) throw new Error(json.erreur ?? `HTTP ${r.status}`);
-  return json;
+  const json: unknown = await r.json();
+  if (!r.ok) {
+    const erreur =
+      typeof json === "object" && json !== null && "erreur" in json && typeof json.erreur === "string"
+        ? json.erreur
+        : `HTTP ${r.status}`;
+    throw new Error(erreur);
+  }
+  return json as T;
 }

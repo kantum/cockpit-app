@@ -62,6 +62,8 @@ jobs:
           fi
       - uses: actions/checkout@v7
       - uses: nixbuild/nix-quick-install-action@v36
+      - name: Linter
+        run: nix develop --command biome check .
       - name: Vérifier le code
         run: nix develop --command nsh check App.tsx
       - name: Lancer les tests

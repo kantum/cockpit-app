@@ -92,6 +92,7 @@
         packages = [
           self.packages.${system}.nsh
           pkgs.jq
+          pkgs.biome
           # Déploiement du Worker web (site statique) depuis le poste et la CI.
           pkgs.wrangler
         ];

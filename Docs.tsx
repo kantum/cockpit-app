@@ -1,20 +1,16 @@
-// Onglet Docs : l'index des documents du repo (recherche, sections) et la
-// lecture Markdown native dans un TextView, avec retour Android et liens
-// internes résolus vers les autres documents.
-
 import { effect, openUrl, signal, Text, View } from "nsh";
 import { Button, Input, TextView } from "nsh/base";
 import { BackHandler } from "nsh/mobile";
 import { NonConnecte } from "./api";
 import {
   chargerEntrees,
+  type Doc,
+  type EntreeDoc,
+  type GroupeDocs,
   grouperParSection,
   lireDoc,
   resoudreLien,
   viderCacheDocs,
-  type Doc,
-  type EntreeDoc,
-  type GroupeDocs,
 } from "./documents";
 
 const entrees = signal<EntreeDoc[] | null>(null);
@@ -174,9 +170,7 @@ function Liste() {
   const groupes = (): GroupeDocs[] => {
     const tous = entrees() ?? [];
     const q = normaliser(recherche().trim());
-    const filtres = q
-      ? tous.filter((d) => normaliser(d.titre).includes(q) || normaliser(d.chemin).includes(q))
-      : tous;
+    const filtres = q ? tous.filter((d) => normaliser(d.titre).includes(q) || normaliser(d.chemin).includes(q)) : tous;
     return grouperParSection(filtres);
   };
   const total = () => entrees()?.length ?? 0;
@@ -198,7 +192,9 @@ function Liste() {
           ? `${affiches()} résultat${affiches() > 1 ? "s" : ""} sur ${total()} documents`
           : `${total()} documents`}
       </Text>
-      {chargementListe() && entrees() === null ? <Text class="py-4 text-sm text-muted-foreground">Chargement des documents…</Text> : null}
+      {chargementListe() && entrees() === null ? (
+        <Text class="py-4 text-sm text-muted-foreground">Chargement des documents…</Text>
+      ) : null}
       {erreurListe() ? (
         <View class="gap-2 rounded-xl border border-red-200 bg-red-50 p-3">
           <Text class="text-sm text-red-700">{erreurListe()}</Text>

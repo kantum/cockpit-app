@@ -1,15 +1,12 @@
-// Tests de la logique pure de l'onglet Docs (chemins, titres, liens,
-// regroupement par section).
-
 import { describe, expect, test } from "nsh/test";
 import {
+  type EntreeDoc,
   estCheminDoc,
   grouperParSection,
   nomDoc,
   resoudreLien,
   sansFrontmatter,
   titreDoc,
-  type EntreeDoc,
 } from "./documents";
 
 describe("estCheminDoc", () => {
@@ -50,7 +47,7 @@ describe("estCheminDoc", () => {
     expect(estCheminDoc("docs/")).toBe(false);
     expect(estCheminDoc("guide.md")).toBe(false);
     expect(estCheminDoc("autre/guide.md")).toBe(false);
-    expect(estCheminDoc("docs/" + "a".repeat(400) + ".md")).toBe(false);
+    expect(estCheminDoc(`docs/${"a".repeat(400)}.md`)).toBe(false);
     expect(estCheminDoc(null as unknown as string)).toBe(false);
     expect(estCheminDoc(undefined as unknown as string)).toBe(false);
   });
@@ -85,26 +82,16 @@ describe("sansFrontmatter", () => {
 
 describe("titreDoc", () => {
   test("préfère le premier titre Markdown, en retirant le formatage", () => {
-    expect(titreDoc("docs/guide.md", "---\ntitle: Guide FM\n---\n# **Guide** `Markdown`\n")).toBe(
-      "Guide Markdown",
-    );
-    expect(titreDoc("docs/guide.md", "Intro\n\n# Titre principal ##\n\nTexte\n")).toBe(
-      "Titre principal",
-    );
+    expect(titreDoc("docs/guide.md", "---\ntitle: Guide FM\n---\n# **Guide** `Markdown`\n")).toBe("Guide Markdown");
+    expect(titreDoc("docs/guide.md", "Intro\n\n# Titre principal ##\n\nTexte\n")).toBe("Titre principal");
     expect(titreDoc("docs/guide.md", "---\n# commentaire\n---\n# Vrai titre\n")).toBe("Vrai titre");
   });
 
   test("se replie sur le frontmatter (title, titre, nom)", () => {
-    expect(titreDoc("docs/guide.md", "---\ntitle: \"Mon guide\"\n---\nCorps\n")).toBe("Mon guide");
-    expect(titreDoc("docs/guide.md", "---\ntitre: 'Guide en français'\n---\nCorps\n")).toBe(
-      "Guide en français",
-    );
-    expect(titreDoc("docs/guide.md", "---\nnom: Guide du nom\n---\nCorps\n")).toBe(
-      "Guide du nom",
-    );
-    expect(titreDoc("docs/guide.md", "---\ntitle: Guide FM\ntitre: Autre\n---\nCorps\n")).toBe(
-      "Guide FM",
-    );
+    expect(titreDoc("docs/guide.md", '---\ntitle: "Mon guide"\n---\nCorps\n')).toBe("Mon guide");
+    expect(titreDoc("docs/guide.md", "---\ntitre: 'Guide en français'\n---\nCorps\n")).toBe("Guide en français");
+    expect(titreDoc("docs/guide.md", "---\nnom: Guide du nom\n---\nCorps\n")).toBe("Guide du nom");
+    expect(titreDoc("docs/guide.md", "---\ntitle: Guide FM\ntitre: Autre\n---\nCorps\n")).toBe("Guide FM");
   });
 
   test("se replie sur le nom du fichier", () => {
@@ -131,20 +118,8 @@ describe("grouperParSection", () => {
       entree("docs/guide.md", "docs"),
       entree("notes.md", "autre"),
     ]);
-    expect(groupes.map((g) => g.id)).toEqual([
-      "presentation",
-      "docs",
-      "crm",
-      "journal",
-      "autre",
-    ]);
-    expect(groupes.map((g) => g.label)).toEqual([
-      "Présentation",
-      "Docs",
-      "CRM",
-      "Journal",
-      "Autres",
-    ]);
+    expect(groupes.map((g) => g.id)).toEqual(["presentation", "docs", "crm", "journal", "autre"]);
+    expect(groupes.map((g) => g.label)).toEqual(["Présentation", "Docs", "CRM", "Journal", "Autres"]);
     expect(groupes[0].docs.map((d) => d.chemin)).toEqual(["AGENTS.md", "README.md"]);
     expect(groupes[4].docs.map((d) => d.chemin)).toEqual(["notes.md"]);
   });
@@ -157,11 +132,7 @@ describe("grouperParSection", () => {
     ]);
     expect(groupes).toHaveLength(1);
     expect(groupes[0].id).toBe("docs");
-    expect(groupes[0].docs.map((d) => d.chemin)).toEqual([
-      "docs/b.md",
-      "docs/a.md",
-      "docs/bis/c.md",
-    ]);
+    expect(groupes[0].docs.map((d) => d.chemin)).toEqual(["docs/b.md", "docs/a.md", "docs/bis/c.md"]);
     expect(grouperParSection([])).toEqual([]);
   });
 });
@@ -238,7 +209,6 @@ describe("resoudreLien", () => {
       type: "doc",
       chemin: "crm/client.md",
     });
-    // docs.md n'est pas un chemin autorisé : le candidat README.md suit.
     expect(resoudreLien("crm/client.md", "../docs")).toEqual({
       type: "doc",
       chemin: "docs/README.md",

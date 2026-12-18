@@ -1,11 +1,6 @@
-// Notifications : l'app écoute le sujet ntfy privé (donné par le service,
-// /api/notifications) tant qu'elle tourne, et montre chaque message en
-// notification système. Les messages viennent des workflows (scripts/notifier.mjs).
-// App fermée, c'est l'app ntfy Android, abonnée au même sujet, qui prévient ;
-// un appui ouvre l'app par le lien cockpit-durot:// du message (champ click).
-
 import { Notifications } from "nsh";
 import { appel } from "./api";
+import type { Etat } from "./types";
 
 let demarre = false;
 
@@ -33,14 +28,18 @@ export async function demarrerNotifications(quandMessage: () => void) {
       attente = 1000;
     };
     ws.onmessage = (e) => {
-      let m: any;
+      let brut: unknown;
       try {
-        m = JSON.parse(String(e.data));
+        brut = JSON.parse(String(e.data));
       } catch {
         return;
       }
-      if (m?.event !== "message") return;
-      Notifications.show({ id: String(m.id), title: m.title || "Cockpit durot", body: m.message ?? "" }).catch(() => {});
+      if (typeof brut !== "object" || brut === null) return;
+      const m = brut as { event?: unknown; id?: unknown; title?: unknown; message?: unknown };
+      if (m.event !== "message") return;
+      const titre = typeof m.title === "string" && m.title ? m.title : "Cockpit durot";
+      const corps = typeof m.message === "string" ? m.message : "";
+      Notifications.show({ id: String(m.id), title: titre, body: corps }).catch(() => {});
       quandMessage();
     };
     ws.onclose = () => {
@@ -51,9 +50,9 @@ export async function demarrerNotifications(quandMessage: () => void) {
   ouvrir();
 }
 
-// Le nombre de choses à faire, sur l'icône (Dock sur Mac).
-export function badge(etat: any) {
-  const f = etat?.aFaire ?? {};
-  const n = ["appels", "emailsAValider", "reponses", "demandes"].reduce((s, k) => s + (f[k]?.length ?? 0), 0);
+export function badge(etat: Etat | null) {
+  const f = etat?.aFaire;
+  const listes = [f?.appels, f?.emailsAValider, f?.reponses, f?.demandes];
+  const n = listes.reduce((s, liste) => s + (liste?.length ?? 0), 0);
   Notifications.setBadge(n).catch(() => {});
 }
