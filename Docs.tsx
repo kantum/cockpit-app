@@ -210,6 +210,8 @@ function Apercu(props: DocsProps & { large: boolean }) {
                   <TextView
                     document={s().document}
                     selectable
+                    codeBlockScrollbar={false}
+                    tableScrollbar={false}
                     onLinkPress={({ url }) => suivre(url)}
                     class="gap-4 text-[16px] leading-7 text-foreground"
                     classes={{
@@ -249,6 +251,7 @@ function Apercu(props: DocsProps & { large: boolean }) {
         scrollCentral = r;
       }}
       class="flex-1"
+      scrollbar={false}
       refreshing={props.refreshing}
       refreshIndicator={{ height: props.refreshHeight ?? ESPACE_SPINNER }}
       pullValue={props.pullValue}
@@ -361,7 +364,7 @@ function Sommaire() {
         <Text class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sur cette page</Text>
       </View>
       <If when={titres().length > 0} else={<Text class="px-3 py-2 text-xs text-muted-foreground">Aucun titre</Text>}>
-        <Scroll class="flex-1">
+        <Scroll class="flex-1" scrollbar={false}>
           <View class="gap-0.5 px-2 pb-4">
             <Each of={titres()} key={(t: TitreDoc) => t.ancre}>
               {(t) => (
@@ -416,6 +419,7 @@ function Compact(props: DocsProps) {
   return (
     <Scroll
       class="flex-1"
+      scrollbar={false}
       refreshing={props.refreshing}
       refreshIndicator={{ height: props.refreshHeight ?? ESPACE_SPINNER }}
       pullValue={props.pullValue}

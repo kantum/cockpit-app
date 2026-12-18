@@ -14,7 +14,7 @@ import {
   View,
   WebView,
 } from "nsh";
-import { AlertDialog, Button, Command, type CommandRef, Dialog, Tab, Tabs } from "nsh/base";
+import { AlertDialog, Button, Command, type CommandRef, Dialog, Scrollbar, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
@@ -41,6 +41,12 @@ import type {
   ResumeFiche,
   WorkflowRun,
 } from "./types";
+
+// Masque les barres des listes et arbres internes (Command, Tree) qui n'ont pas de prop `scrollbar`.
+Scrollbar.setTheme({
+  vertical: { style: { display: "none" } },
+  horizontal: { style: { display: "none" } },
+});
 
 const etat = signal<Etat | null>(null);
 const erreur = signal<string | null>(null);
@@ -762,6 +768,7 @@ function Principal() {
         else={
           <Scroll
             class="absolute inset-0"
+            scrollbar={false}
             refreshing={tire()}
             refreshIndicator={{ height: ESPACE_SPINNER }}
             pullValue={tirage}
