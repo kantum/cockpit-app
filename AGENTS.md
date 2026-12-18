@@ -35,7 +35,13 @@ repo est public : aucun secret dans le code.
 
 - Toujours lancer l'application desktop locale après une modification, même
   pour un changement web, et la laisser ouverte pour que l'utilisateur teste ;
-  ne l'arrêter que sur demande. Dans l'environnement de l'agent
+  ne l'arrêter que sur demande. Avant d'ouvrir une nouvelle version, ferme
+  les instances locales déjà ouvertes (sinon plusieurs fenêtres « Cockpit
+  durot » se chevauchent) sans toucher à l'app installée dans `/Applications` :
+  ```sh
+  pkill -f '/out/Cockpit durot.app/Contents/MacOS/' || true
+  ```
+  Dans l'environnement de l'agent
   (`launchctl managername` vaut `Background`), `nsh run App.tsx` ne crée pas
   de fenêtre visible : construire l'app packagée sans Cargo dans le PATH
   (sinon compilation Rust de ~11 min) puis l'ouvrir :
