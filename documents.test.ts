@@ -1,5 +1,7 @@
 import { describe, expect, test } from "nsh/test";
 import {
+  construireArbre,
+  dossiersParents,
   type EntreeDoc,
   estCheminDoc,
   grouperParSection,
@@ -111,6 +113,55 @@ describe("titreDoc", () => {
     expect(titreDoc("AGENTS.md", "")).toBe("Accueil");
     expect(titreDoc("docs/guide.md", "#   \n")).toBe("guide");
     expect(titreDoc("docs/guide.md", "---\ntitle:   \n---\nCorps\n")).toBe("guide");
+  });
+
+  test("ignore les titres dans les blocs de code", () => {
+    expect(titreDoc("docs/guide.md", "```sh\n# pas un titre\n```\n\n# Vrai titre\n")).toBe("Vrai titre");
+    expect(titreDoc("docs/guide.md", "~~~md\n# pas un titre\n~~~\n")).toBe("guide");
+    expect(titreDoc("docs/guide.md", "---\ntitle: Guide FM\n---\n```\n# code\n```\n")).toBe("Guide FM");
+  });
+});
+
+describe("construireArbre", () => {
+  const entree = (chemin: string, titre = nomDoc(chemin)): EntreeDoc => ({
+    chemin,
+    titre,
+    section: sectionDe(chemin),
+  });
+
+  test("construit une hiérarchie de dossiers et de fichiers ordonnée", () => {
+    const arbre = construireArbre([
+      entree("docs/skills/devops/SKILL.md", "SKILL"),
+      entree("crm/prospects/boulangerie.md", "boulangerie"),
+      entree("README.md"),
+      entree("docs/cockpit.md", "cockpit"),
+      entree("AGENTS.md", "Accueil"),
+      entree("finance/budget.md", "budget"),
+      entree("docs/skills/creation/SKILL.md", "SKILL"),
+    ]);
+    expect(arbre.map((n) => n.id)).toEqual(["AGENTS.md", "README.md", "docs", "crm", "finance"]);
+    expect(arbre[0]).toEqual({ id: "AGENTS.md", label: "Accueil" });
+    const docs = arbre[2];
+    expect(docs.children?.map((n) => n.id)).toEqual(["docs/skills", "docs/cockpit.md"]);
+    const skills = docs.children?.[0];
+    expect(skills?.children?.map((n) => n.id)).toEqual(["docs/skills/creation", "docs/skills/devops"]);
+    expect(skills?.children?.[0].children?.[0]).toEqual({
+      id: "docs/skills/creation/SKILL.md",
+      label: "SKILL",
+    });
+    const crm = arbre[3];
+    expect(crm.children?.[0].children?.[0].id).toBe("crm/prospects/boulangerie.md");
+  });
+
+  test("gère un arbre vide", () => {
+    expect(construireArbre([])).toEqual([]);
+  });
+});
+
+describe("dossiersParents", () => {
+  test("donne tous les dossiers à déplier jusqu'au fichier", () => {
+    expect(dossiersParents("docs/skills/devops/SKILL.md")).toEqual(["docs", "docs/skills", "docs/skills/devops"]);
+    expect(dossiersParents("AGENTS.md")).toEqual([]);
   });
 });
 

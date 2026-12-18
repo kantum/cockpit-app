@@ -59,12 +59,16 @@ la page et Access redemande la connexion. « Déconnexion » passe par
 L'onglet Docs lit les documents Markdown du repo privé `kantum/agence`
 (`AGENTS.md`, `README.md`, `docs/`, `crm/`, `decisions/`, `journal/`,
 `finance/`, `docs/skills/`) dans un `TextView` natif : titres, listes,
-tableaux, blocs de code et liens cliquables. Sur Mac, quand le
-dépôt est présent dans `~/git/agence`, les fichiers sont lus directement sur
-le disque ; sur Android (ou sans dépôt local), ils passent par l'API du
-service (`/api/docs`, `/api/docs/fichier` et `/api/docs/contenus`). Quelle que
-soit la source, la route reste protégée par Cloudflare Access : l'app ne
-contient aucune donnée du CRM.
+tableaux, blocs de code et liens cliquables. Sur Mac et le web large, il
+affiche trois colonnes : la hiérarchie des fichiers à gauche (`Tree`, dossiers
+dépliables, accueil ouvert par défaut), le document au centre et son sommaire
+cliquable à droite (titres H1 à H6). Sur téléphone, il garde la liste par
+sections puis le document avec retour. Sur Mac, quand le dépôt est présent dans
+`~/git/agence`, les fichiers sont lus directement sur le disque ; sur Android
+(ou sans dépôt local), ils passent par l'API du service (`/api/docs`,
+`/api/docs/fichier` et `/api/docs/contenus`). Quelle que soit la source, la
+route reste protégée par Cloudflare Access : l'app ne contient aucune donnée du
+CRM.
 
 `Cmd+K` (`Ctrl+K` ailleurs) ou le bouton « Rechercher » ouvre la recherche
 globale : contenu des documents et fiches prospects, avec un filtre par type

@@ -7,6 +7,7 @@ import { appel } from "./api";
 export type EntreeDoc = { chemin: string; titre: string; section: string };
 export type Doc = { chemin: string; titre: string; markdown: string };
 export type GroupeDocs = { id: string; label: string; docs: EntreeDoc[] };
+export type ArbreNoeud = { id: string; label: string; children?: ArbreNoeud[] };
 export type LienResolu = { type: "doc"; chemin: string } | { type: "externe"; url: string };
 
 const SECTIONS = [
@@ -79,13 +80,87 @@ export function sansFrontmatter(texte: string): string {
   return md.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/, "");
 }
 
+const ORDRE_RACINE = ["AGENTS.md", "README.md", "docs", "crm", "decisions", "journal", "finance"];
+
+type ArbreBrut = { dossiers: Map<string, ArbreBrut>; fichiers: Map<string, EntreeDoc> };
+
+export function construireArbre(entrees: EntreeDoc[]): ArbreNoeud[] {
+  const racine: ArbreBrut = { dossiers: new Map(), fichiers: new Map() };
+  for (const entree of entrees) {
+    const segments = entree.chemin.split("/");
+    let noeud = racine;
+    for (const dossier of segments.slice(0, -1)) {
+      let enfant = noeud.dossiers.get(dossier);
+      if (!enfant) {
+        enfant = { dossiers: new Map(), fichiers: new Map() };
+        noeud.dossiers.set(dossier, enfant);
+      }
+      noeud = enfant;
+    }
+    noeud.fichiers.set(segments[segments.length - 1], entree);
+  }
+
+  const trier = (noeuds: ArbreNoeud[], profondeur: number): ArbreNoeud[] => {
+    noeuds.sort((a, b) => {
+      if (profondeur === 0) {
+        const rangA = ORDRE_RACINE.indexOf(a.id);
+        const rangB = ORDRE_RACINE.indexOf(b.id);
+        if (rangA !== -1 || rangB !== -1) {
+          return (rangA === -1 ? ORDRE_RACINE.length : rangA) - (rangB === -1 ? ORDRE_RACINE.length : rangB);
+        }
+      }
+      const dossierA = a.children ? 0 : 1;
+      const dossierB = b.children ? 0 : 1;
+      return dossierA - dossierB || a.label.localeCompare(b.label, "fr");
+    });
+    return noeuds;
+  };
+
+  const construire = (brut: ArbreBrut, prefixe: string, profondeur: number): ArbreNoeud[] => {
+    const noeuds: ArbreNoeud[] = [];
+    for (const [nom, enfant] of brut.dossiers) {
+      const id = prefixe ? `${prefixe}/${nom}` : nom;
+      noeuds.push({ id, label: nom, children: construire(enfant, id, profondeur + 1) });
+    }
+    for (const entree of brut.fichiers.values()) {
+      noeuds.push({ id: entree.chemin, label: entree.titre || nomDoc(entree.chemin) });
+    }
+    return trier(noeuds, profondeur);
+  };
+
+  return construire(racine, "", 0);
+}
+
+export function dossiersParents(chemin: string): string[] {
+  const segments = chemin.split("/").slice(0, -1);
+  const dossiers: string[] = [];
+  for (let i = 0; i < segments.length; i++) dossiers.push(segments.slice(0, i + 1).join("/"));
+  return dossiers;
+}
+
+function premierTitreH1(markdown: string): string | null {
+  let cloture: string | null = null;
+  for (const ligne of markdown.split(/\r?\n/)) {
+    const marque = ligne.match(/^\s{0,3}(`{3,}|~{3,})/);
+    if (marque) {
+      if (!cloture) cloture = marque[1];
+      else if (marque[1][0] === cloture[0] && marque[1].length >= cloture.length) cloture = null;
+      continue;
+    }
+    if (cloture) continue;
+    const heading = ligne.match(/^\s{0,3}#\s+(.+?)\s*#*\s*$/);
+    if (heading) {
+      const titre = heading[1].replace(/[*_`~]/g, "").trim();
+      if (titre) return titre;
+    }
+  }
+  return null;
+}
+
 export function titreDoc(chemin: string, texte: string): string {
   const md = sansFrontmatter(texte);
-  const heading = md.match(/^#\s+(.+?)\s*#*\s*$/m);
-  if (heading) {
-    const titre = heading[1].replace(/[*_`~]/g, "").trim();
-    if (titre) return titre;
-  }
+  const titre = premierTitreH1(md);
+  if (titre) return titre;
   const fm = String(texte ?? "").match(/^\uFEFF?---\r?\n([\s\S]*?)\r?\n---/);
   if (fm) {
     for (const cle of ["title", "titre", "nom"]) {

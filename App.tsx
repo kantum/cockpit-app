@@ -757,29 +757,30 @@ function Principal() {
   // L'en-tête flotte au-dessus de la liste : une cale en haut du contenu laisse sa place.
   return (
     <View class="flex-1 bg-background">
-      <Scroll
-        class="absolute inset-0"
-        refreshing={tire()}
-        refreshIndicator={{ height: ESPACE_SPINNER }}
-        pullValue={tirage}
-        onRefresh={actualiser}
+      <If
+        when={onglet() === "docs"}
+        else={
+          <Scroll
+            class="absolute inset-0"
+            refreshing={tire()}
+            refreshIndicator={{ height: ESPACE_SPINNER }}
+            pullValue={tirage}
+            onRefresh={actualiser}
+          >
+            <View class="pt-[calc(env(safe-area-inset-top)+120px)]" />
+            <View
+              selectable={platform.os !== "android" && platform.os !== "ios"}
+              class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]"
+            >
+              {onglet() === "faire" ? <AFaire /> : onglet() === "prospects" ? <Prospects /> : <Workflows />}
+            </View>
+          </Scroll>
+        }
       >
-        <View class="pt-[calc(env(safe-area-inset-top)+120px)]" />
-        <View
-          selectable={platform.os !== "android" && platform.os !== "ios"}
-          class="gap-2 px-4 pb-[calc(env(safe-area-inset-bottom)+24px)]"
-        >
-          {onglet() === "faire" ? (
-            <AFaire />
-          ) : onglet() === "prospects" ? (
-            <Prospects />
-          ) : onglet() === "workflows" ? (
-            <Workflows />
-          ) : (
-            <Docs />
-          )}
+        <View class="absolute inset-0 pt-[calc(env(safe-area-inset-top)+120px)] pb-[env(safe-area-inset-bottom)]">
+          <Docs refreshing={tire()} pullValue={tirage} refreshHeight={ESPACE_SPINNER} onRefresh={actualiser} />
         </View>
-      </Scroll>
+      </If>
       <View class="pointer-events-none absolute top-0 left-0 right-0 items-center pt-[calc(env(safe-area-inset-top)+120px)]">
         <View
           class="h-14 items-center justify-center"
