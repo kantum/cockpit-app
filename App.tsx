@@ -605,9 +605,14 @@ function Principal() {
       repeat: true,
       overFocused: true,
     });
+    const unbindCancel = keymap.bind("ctrl+c", () => helpOpen.set(false), {
+      when: "always",
+      overFocused: true,
+    });
     return () => {
       unbindNext();
       unbindPrevious();
+      unbindCancel();
     };
   });
 
@@ -683,6 +688,10 @@ function Principal() {
       when: "always",
       overFocused: true,
     });
+    const unbindCancel = keymap.bind("ctrl+c", () => searchOpen.set(false), {
+      when: "always",
+      overFocused: true,
+    });
     return () => {
       unbindDown();
       unbindUp();
@@ -690,6 +699,7 @@ function Principal() {
       unbindPrevious();
       unbindEnter();
       unbindEscape();
+      unbindCancel();
     };
   });
   const searchFooter = () => {

@@ -125,6 +125,32 @@ test("les raccourcis Emacs éditent la ligne de recherche", async () => {
   await app.waitUntil(() => app.value(champ) === "bonjour le monde");
 });
 
+test("Ctrl+C ferme la recherche et l'aide", async () => {
+  const app = await open("./App.tsx", {
+    platform: "ios",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": { body: ETAT },
+      "GET https://cockpit.durot.co/api/notifications": {
+        body: { serveur: "https://ntfy.sh", sujet: null },
+      },
+      "GET https://cockpit.durot.co/api/docs/contenus": { body: DOCS },
+    },
+  });
+  await app.waitFor("role:tab[À faire]");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("role:dialog[Recherche]");
+  await app.keyboard.press("ctrl+c");
+  await app.waitFor("role:dialog[Recherche]", { state: "gone" });
+
+  await app.keyboard.press("shift+/");
+  await app.waitFor("role:dialog[Raccourcis clavier]");
+  await app.keyboard.press("ctrl+c");
+  await app.waitFor("role:dialog[Raccourcis clavier]", { state: "gone" });
+});
+
 test("deux espaces séparent la requête du tag de filtre", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
