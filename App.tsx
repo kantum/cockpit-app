@@ -14,7 +14,7 @@ import {
   View,
   WebView,
 } from "nsh";
-import { AlertDialog, Button, Command, type CommandRef, Dialog, Scrollbar, Tab, Tabs } from "nsh/base";
+import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Scrollbar, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
@@ -33,6 +33,7 @@ import {
 import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
 import type {
   AppelProspect,
+  Consigne as ConsigneItem,
   Etape,
   Etat,
   FinParcours,
@@ -94,9 +95,11 @@ async function agir(chemin: string, corps: unknown) {
   try {
     await appel(chemin, corps);
     await charger();
+    return true;
   } catch (e) {
     if (!(e instanceof NonConnecte)) erreur.set(String((e as Error).message ?? e));
     occupe.set(false);
+    return false;
   }
 }
 
@@ -305,6 +308,44 @@ function Parcours(props: { p: ProspectParcours }) {
   );
 }
 
+function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeholder?: string }) {
+  const texte = signal("");
+  const envoyer = async () => {
+    const t = texte().trim();
+    if (!t) return;
+    if (await agir("/api/consignes", { cible: props.cible, texte: t })) texte.set("");
+  };
+  const derniere = () => props.consigne ?? null;
+  return (
+    <View class="gap-2 rounded-xl border border-border p-2">
+      <Text class="text-sm font-medium text-foreground">Répondre en texte libre</Text>
+      <Input
+        multiline
+        value={texte()}
+        onChange={({ value }) => texte.set(value)}
+        placeholder={props.placeholder ?? "Ce qui en est, ou ce qu'il faut faire plus tard…"}
+        accessibilityLabel="Réponse en texte libre"
+        autoCapitalize="sentences"
+        class="h-24 rounded-(--radius) border border-border px-3 py-2 text-sm text-foreground"
+      />
+      <View class="flex-row flex-wrap items-center gap-2">
+        <Bouton label="Envoyer la consigne" onPress={envoyer} />
+        <Discret texte="Lue par l'agent au prochain passage." />
+      </View>
+      {derniere() ? (
+        <View class="gap-1 rounded-(--radius) bg-muted/60 p-2">
+          <Text class="text-xs text-muted-foreground">
+            {derniere()?.statut === "à-traiter"
+              ? "Consigne en attente de traitement"
+              : `Consigne traitée${derniere()?.traitement ? ` : ${derniere()?.traitement}` : ""}`}
+          </Text>
+          <Text class="text-sm text-foreground">{derniere()?.texte}</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 function Appel(props: { a: AppelProspect }) {
   const note = signal("");
   const choix = signal(false);
@@ -355,6 +396,7 @@ function Appel(props: { a: AppelProspect }) {
       ) : (
         <Bouton label="Noter le résultat…" onPress={() => choix.set(true)} />
       )}
+      <Consigne cible={`appel:${props.a.slug}`} consigne={props.a.consigne} />
     </Carte>
   );
 }
@@ -392,6 +434,11 @@ function AFaire() {
                 }
               />
             </View>
+            <Consigne
+              cible={`email:${e().fichier}`}
+              consigne={e().consigne}
+              placeholder="Ce que tu veux changer dans cet email, ou pourquoi le garder / le refuser…"
+            />
           </Carte>
         )}
       </Each>
@@ -407,6 +454,11 @@ function AFaire() {
               label="Marquer comme traitée"
               ton="neutre"
               onPress={() => agir(`/api/reponses/${r().fichier}`, {})}
+            />
+            <Consigne
+              cible={`reponse:${r().fichier}`}
+              consigne={r().consigne}
+              placeholder="Ce que tu veux répondre, ou comment traiter ce message…"
             />
           </Carte>
         )}
@@ -435,6 +487,11 @@ function AFaire() {
                 }
               />
             </View>
+            <Consigne
+              cible={`demande:${d().fichier}`}
+              consigne={d().consigne}
+              placeholder="Ta décision et pourquoi, ou ce qu'il faut regarder avant de trancher…"
+            />
           </Carte>
         )}
       </Each>
@@ -445,6 +502,11 @@ function AFaire() {
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
             <Discret texte={[p().statut, p().ville, p().prochaine_action].filter(Boolean).join(" · ")} />
+            <Consigne
+              cible={`relance:${p().slug}`}
+              consigne={p().consigne}
+              placeholder="Ce qu'il faut faire de cette relance, ou quand la reprendre…"
+            />
           </Carte>
         )}
       </Each>

@@ -1,5 +1,16 @@
 export type Lien = { type: string; label: string; url: string };
 
+export type Consigne = {
+  fichier: string;
+  date?: string | null;
+  cible: string;
+  type?: string | null;
+  identifiant?: string | null;
+  statut?: string | null;
+  traitement?: string | null;
+  texte?: string | null;
+};
+
 export type Etape = {
   id: string;
   label: string;
@@ -34,6 +45,7 @@ export type ResumeFiche = {
   erreurs?: string[];
   liens?: Lien[];
   parcours?: ParcoursProspect | null;
+  consigne?: Consigne | null;
 };
 
 export type AppelProspect = ResumeFiche & { notes?: string | null };
@@ -45,6 +57,7 @@ export type EmailAValider = {
   email?: string | null;
   prospect?: string | null;
   corps?: string | null;
+  consigne?: Consigne | null;
 };
 
 export type Reponse = {
@@ -54,6 +67,7 @@ export type Reponse = {
   type?: string | null;
   prospect?: string | null;
   texte?: string | null;
+  consigne?: Consigne | null;
 };
 
 export type Demande = {
@@ -63,6 +77,7 @@ export type Demande = {
   decision?: string;
   ouverte?: boolean;
   texte?: string | null;
+  consigne?: Consigne | null;
 };
 
 export type WorkflowRun = {
@@ -82,6 +97,7 @@ export type Etat = {
     reponses: Reponse[];
     demandes: Demande[];
     actionsDues: ResumeFiche[];
+    consignes?: Consigne[];
   };
   emailsEnAttente: EmailAValider[];
   fiches: ResumeFiche[];
