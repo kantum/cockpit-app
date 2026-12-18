@@ -88,3 +88,36 @@ test("mod+k ouvre la recherche, filtre par type et ouvre un document", async () 
   await app.waitFor("role:dialog[Recherche]", { state: "gone" });
   await app.waitFor("text:La recherche globale est en haut.");
 });
+
+test("deux espaces séparent la requête du tag de filtre", async () => {
+  const app = await open("./App.tsx", {
+    platform: "android",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": { body: ETAT },
+      "GET https://cockpit.durot.co/api/notifications": {
+        body: { serveur: "https://ntfy.sh", sujet: null },
+      },
+      "GET https://cockpit.durot.co/api/docs/contenus": { body: DOCS },
+    },
+  });
+  await app.waitFor("role:tab[À faire]");
+  await app.keyboard.press("mod+k");
+  await app.waitFor("role:dialog[Recherche]");
+
+  await app.type("label:Rechercher partout", "site  docs");
+  await app.waitUntil(() => optionLabels(app).includes("Tarifs"));
+  expect(optionLabels(app)).toEqual(["Tarifs"]);
+
+  await app.clear("label:Rechercher partout");
+  await app.type("label:Rechercher partout", "site  prospects");
+  await app.waitUntil(() => optionLabels(app).includes("Boulangerie Test"));
+  expect(optionLabels(app)).toEqual(["Boulangerie Test"]);
+
+  await app.clear("label:Rechercher partout");
+  await app.type("label:Rechercher partout", "site  inconnu");
+  await app.waitUntil(() => app.texts().some((text) => text.includes("Tag inconnu")));
+  expect(optionLabels(app)).toEqual([]);
+});

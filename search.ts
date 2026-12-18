@@ -11,6 +11,39 @@ export const SEARCH_FILTERS = [
   { id: "prospect", label: "Prospects" },
 ] as const satisfies readonly { id: SearchFilter; label: string }[];
 
+const TAG_ALIASES: Record<SearchFilter, readonly string[]> = {
+  all: ["tout", "tous", "all"],
+  doc: ["docs", "doc", "document", "documents"],
+  prospect: ["prospects", "prospect", "fiche", "fiches"],
+};
+
+export type ParsedSearch = {
+  text: string;
+  tag: string | null;
+  filter: SearchFilter | null;
+};
+
+export function filterForTag(tag: string): SearchFilter | null {
+  const needle = normalize(tag.trim());
+  if (!needle) return "all";
+  const entries = (Object.entries(TAG_ALIASES) as [SearchFilter, readonly string[]][]).flatMap(([filter, aliases]) =>
+    aliases.map((alias) => ({ filter, alias })),
+  );
+  const exact = entries.find((entry) => entry.alias === needle);
+  if (exact) return exact.filter;
+  const prefixes = new Set(entries.filter((entry) => entry.alias.startsWith(needle)).map((entry) => entry.filter));
+  return prefixes.size === 1 ? [...prefixes][0] : null;
+}
+
+export function parseSearchQuery(raw: string): ParsedSearch {
+  const value = String(raw ?? "");
+  const separator = value.search(/\s{2,}/);
+  if (separator < 0) return { text: value.trim(), tag: null, filter: null };
+  const text = value.slice(0, separator).trim();
+  const tag = value.slice(separator).trim();
+  return { text, tag, filter: filterForTag(tag) };
+}
+
 export type SearchTarget = { kind: "doc"; path: string } | { kind: "prospect"; slug: string };
 
 export type SearchResult = {

@@ -1,6 +1,15 @@
 import { describe, expect, test } from "nsh/test";
 import type { Doc } from "./documents";
-import { normalize, searchAll, searchDocs, searchItems, searchProspects, stepResult } from "./search";
+import {
+  filterForTag,
+  normalize,
+  parseSearchQuery,
+  searchAll,
+  searchDocs,
+  searchItems,
+  searchProspects,
+  stepResult,
+} from "./search";
 import type { ResumeFiche } from "./types";
 
 const docs: Doc[] = [
@@ -51,6 +60,22 @@ const fiches: ResumeFiche[] = [
 describe("search", () => {
   test("normalizes accents and case", () => {
     expect(normalize("Été À Côté")).toBe("ete a cote");
+  });
+
+  test("parses a double space as a tag filter", () => {
+    expect(parseSearchQuery("coucou")).toEqual({ text: "coucou", tag: null, filter: null });
+    expect(parseSearchQuery("coucou ")).toEqual({ text: "coucou", tag: null, filter: null });
+    expect(parseSearchQuery("coucou  docs")).toEqual({ text: "coucou", tag: "docs", filter: "doc" });
+    expect(parseSearchQuery("  docs")).toEqual({ text: "", tag: "docs", filter: "doc" });
+    expect(parseSearchQuery("coucou   PROSPECTS")).toEqual({ text: "coucou", tag: "PROSPECTS", filter: "prospect" });
+    expect(parseSearchQuery("coucou  d")).toEqual({ text: "coucou", tag: "d", filter: "doc" });
+    expect(parseSearchQuery("coucou  ")).toEqual({ text: "coucou", tag: "", filter: "all" });
+    expect(parseSearchQuery("coucou  inconnu")).toEqual({ text: "coucou", tag: "inconnu", filter: null });
+    expect(filterForTag("tout")).toBe("all");
+    expect(filterForTag("fiches")).toBe("prospect");
+    expect(filterForTag("p")).toBe("prospect");
+    expect(filterForTag("")).toBe("all");
+    expect(filterForTag("xyz")).toBeNull();
   });
 
   test("finds docs by content, ignores accents, and returns a clean snippet", () => {

@@ -68,8 +68,11 @@ contient aucune donnée du CRM.
 
 `Cmd+K` (`Ctrl+K` ailleurs) ou le bouton « Rechercher » ouvre la recherche
 globale : contenu des documents et fiches prospects, avec un filtre par type
-d'entité (`Tout`, `Docs`, `Prospects`). Choisir un document l'ouvre dans
-l'onglet Docs ; choisir un prospect bascule sur l'onglet Prospects.
+d'entité (`Tout`, `Docs`, `Prospects`). Deux espaces séparent la requête du
+tag : `coucou  docs` cherche « coucou » seulement dans les docs (`docs`,
+`prospects`, `tout` ; les préfixes uniques comme `d` ou `p` marchent aussi).
+Choisir un document l'ouvre dans l'onglet Docs ; choisir un prospect bascule
+sur l'onglet Prospects.
 
 ## Notifications
 

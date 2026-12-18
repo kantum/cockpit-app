@@ -20,7 +20,15 @@ import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
-import { SEARCH_FILTERS, type SearchFilter, type SearchResult, searchAll, searchItems, stepResult } from "./search";
+import {
+  parseSearchQuery,
+  SEARCH_FILTERS,
+  type SearchFilter,
+  type SearchResult,
+  searchAll,
+  searchItems,
+  stepResult,
+} from "./search";
 import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
 import type {
   AppelProspect,
@@ -558,7 +566,17 @@ function Principal() {
     shortcutHighlighted.set(next.id);
     palette?.highlight(next.id);
   };
-  const visibleResults = () => searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], searchQuery(), searchFilter());
+  const parsedSearch = () => parseSearchQuery(searchQuery());
+  const activeSearchFilter = (): SearchFilter | null => {
+    const parsed = parsedSearch();
+    return parsed.tag !== null ? parsed.filter : searchFilter();
+  };
+  const visibleResults = () => {
+    const parsed = parsedSearch();
+    const filter = parsed.tag !== null ? parsed.filter : searchFilter();
+    if (filter === null) return [];
+    return searchAll(searchDocsIndex() ?? [], etat()?.fiches ?? [], parsed.text, filter);
+  };
   const moveSearchResult = (delta: 1 | -1) => {
     const next = stepResult(searchResults(), searchHighlighted(), delta);
     if (!next) return;
@@ -615,6 +633,8 @@ function Principal() {
     if (searchDocsIndex() === null && !searchDocsLoading()) void loadSearchDocs();
   };
   const selectFilter = (filter: SearchFilter) => {
+    const parsed = parsedSearch();
+    if (parsed.tag !== null) searchQuery.set(parsed.text);
     searchFilter.set(filter);
   };
   const openSearchResult = (id: string) => {
@@ -672,13 +692,22 @@ function Principal() {
     };
   });
   const searchFooter = () => {
+    const parsed = parsedSearch();
+    const filter = parsed.tag !== null ? parsed.filter : searchFilter();
     const count = searchResults().length;
-    const noun = searchQuery().trim() ? "résultat" : "élément";
-    const scope =
-      searchFilter() === "all"
-        ? ""
-        : ` · ${SEARCH_FILTERS.find((filter) => filter.id === searchFilter())?.label ?? ""}`;
+    const noun = parsed.text ? "résultat" : "élément";
+    let scope = "";
+    if (parsed.tag !== null && parsed.tag === "") scope = " · tapez un tag (docs, prospects)";
+    else if (parsed.tag !== null && parsed.filter === null) scope = ` · tag inconnu : ${parsed.tag}`;
+    else if (filter && filter !== "all") scope = ` · ${SEARCH_FILTERS.find((item) => item.id === filter)?.label ?? ""}`;
     return `${count} ${noun}${count > 1 ? "s" : ""}${scope} · Entrée ouvrir · Échap fermer`;
+  };
+  const searchEmpty = () => {
+    if (searchDocsLoading() && searchDocsIndex() === null) return "Chargement des documents…";
+    const parsed = parsedSearch();
+    if (parsed.tag !== null && parsed.tag !== "" && parsed.filter === null)
+      return `Tag inconnu : ${parsed.tag}. Tags : docs, prospects.`;
+    return parsed.text ? "Aucun résultat." : "Tapez pour rechercher dans les docs et les prospects.";
   };
 
   const runShortcut = (id: ShortcutId) => {
@@ -867,6 +896,7 @@ function Principal() {
               onChange={({ value }) => searchQuery.set(value)}
               placeholder="Rechercher partout…"
               autoCapitalize="none"
+              autoCorrect={false}
               autoFocus
               accessibilityLabel="Rechercher partout"
               class="rounded-(--radius) border border-border px-3 py-2 text-foreground"
@@ -876,14 +906,16 @@ function Principal() {
                 {(filter) => (
                   <Button
                     onPress={() => selectFilter(filter().id)}
-                    selected={searchFilter() === filter().id}
+                    selected={activeSearchFilter() === filter().id}
                     accessibilityLabel={`Filtrer : ${filter().label}`}
                     class={`cursor-pointer rounded-(--radius) px-2.5 py-1 ${
-                      searchFilter() === filter().id ? "bg-blue-600" : "bg-muted"
+                      activeSearchFilter() === filter().id ? "bg-blue-600" : "bg-muted"
                     }`}
                   >
                     <Text
-                      class={`text-xs font-medium ${searchFilter() === filter().id ? "text-white" : "text-foreground"}`}
+                      class={`text-xs font-medium ${
+                        activeSearchFilter() === filter().id ? "text-white" : "text-foreground"
+                      }`}
                     >
                       {filter().label}
                     </Text>
@@ -911,15 +943,7 @@ function Principal() {
                 <Text class="text-xs text-muted-foreground">{searchFooter()}</Text>
               </View>
             }
-            empty={
-              <Text class="px-2 py-4 text-sm text-muted-foreground">
-                {searchDocsLoading() && searchDocsIndex() === null
-                  ? "Chargement des documents…"
-                  : searchQuery().trim()
-                    ? "Aucun résultat."
-                    : "Tapez pour rechercher dans les docs et les prospects."}
-              </Text>
-            }
+            empty={<Text class="px-2 py-4 text-sm text-muted-foreground">{searchEmpty()}</Text>}
             renderItem={(entry) => {
               const result = searchResults().find((item) => item.id === entry.id);
               return result ? (
