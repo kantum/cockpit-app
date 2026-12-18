@@ -53,6 +53,7 @@ export async function demarrerNotifications(quandMessage: () => void) {
 export function badge(etat: Etat | null) {
   const f = etat?.aFaire;
   const listes = [f?.appels, f?.emailsAValider, f?.reponses, f?.demandes];
-  const n = listes.reduce((s, liste) => s + (liste?.length ?? 0), 0);
+  const nonRepondu = (item: { consigne?: { statut?: string | null } | null }) => item.consigne?.statut !== "à-traiter";
+  const n = listes.reduce((s, liste) => s + (liste ?? []).filter(nonRepondu).length, 0);
   Notifications.setBadge(n).catch(() => {});
 }

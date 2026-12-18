@@ -156,16 +156,6 @@ const Discret = (props: { texte?: string | null }) =>
 
 const extrait = (t?: string | null, n = 400) => (t && t.length > n ? `${t.slice(0, n)}…` : (t ?? ""));
 
-const RESULTATS = [
-  { id: "email", label: "Email obtenu (saisi dans la note)" },
-  { id: "whatsapp", label: "Démo envoyée par WhatsApp" },
-  { id: "interesse", label: "Intéressé" },
-  { id: "rappeler", label: "À rappeler" },
-  { id: "messagerie", label: "Messagerie" },
-  { id: "pas-interesse", label: "Pas intéressé" },
-  { id: "stop", label: "Ne plus contacter" },
-];
-
 function Liens(props: { liens?: Lien[] }) {
   return (
     <View class="flex-row flex-wrap gap-2">
@@ -308,7 +298,25 @@ function Parcours(props: { p: ProspectParcours }) {
   );
 }
 
-function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeholder?: string }) {
+const dejaRepondu = (item: { consigne?: ConsigneItem | null }) => item.consigne?.statut === "à-traiter";
+
+function parPriorite<T extends { consigne?: ConsigneItem | null }>(items: T[]): T[] {
+  return [...items].sort((a, b) => Number(dejaRepondu(a)) - Number(dejaRepondu(b)));
+}
+
+function Details(props: { children: JSX.Element }) {
+  const ouvert = signal(false);
+  return (
+    <View class="gap-2">
+      <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer self-start py-1">
+        <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Masquer les détails" : "Détails"}</Text>
+      </Button>
+      {ouvert() ? props.children : null}
+    </View>
+  );
+}
+
+function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeholder: string }) {
   const texte = signal("");
   const envoyer = async () => {
     const t = texte().trim();
@@ -316,87 +324,52 @@ function Consigne(props: { cible: string; consigne?: ConsigneItem | null; placeh
     if (await agir("/api/consignes", { cible: props.cible, texte: t })) texte.set("");
   };
   const derniere = () => props.consigne ?? null;
+  if (derniere()?.statut === "à-traiter") {
+    return (
+      <View class="gap-1">
+        <Text class="text-xs text-muted-foreground">Envoyée à l'agent</Text>
+        <Text class="text-sm text-foreground">{derniere()?.texte}</Text>
+      </View>
+    );
+  }
   return (
-    <View class="gap-2 rounded-xl border border-border p-2">
-      <Text class="text-sm font-medium text-foreground">Répondre en texte libre</Text>
+    <View class="gap-2">
       <Input
         multiline
         value={texte()}
         onChange={({ value }) => texte.set(value)}
-        placeholder={props.placeholder ?? "Ce qui en est, ou ce qu'il faut faire plus tard…"}
+        placeholder={props.placeholder}
         accessibilityLabel="Réponse en texte libre"
         autoCapitalize="sentences"
-        class="h-24 rounded-(--radius) border border-border px-3 py-2 text-sm text-foreground"
+        class="h-20 rounded-(--radius) border border-border px-3 py-2 text-sm text-foreground"
       />
-      <View class="flex-row flex-wrap items-center gap-2">
-        <Bouton label="Envoyer la consigne" onPress={envoyer} />
-        <Discret texte="Lue par l'agent au prochain passage." />
-      </View>
-      {derniere() ? (
-        <View class="gap-1 rounded-(--radius) bg-muted/60 p-2">
-          <Text class="text-xs text-muted-foreground">
-            {derniere()?.statut === "à-traiter"
-              ? "Consigne en attente de traitement"
-              : `Consigne traitée${derniere()?.traitement ? ` : ${derniere()?.traitement}` : ""}`}
-          </Text>
-          <Text class="text-sm text-foreground">{derniere()?.texte}</Text>
-        </View>
+      <Bouton label="Envoyer" onPress={envoyer} />
+      {derniere()?.statut === "traitée" ? (
+        <Text class="text-xs text-muted-foreground">
+          {`Traitée${derniere()?.traitement ? ` : ${derniere()?.traitement}` : ""}`}
+        </Text>
       ) : null}
     </View>
   );
 }
 
 function Appel(props: { a: AppelProspect }) {
-  const note = signal("");
-  const choix = signal(false);
-  const noter = async (resultat: string) => {
-    choix.set(false);
-    const n = note().trim();
-    const corps: { resultat: string; email?: string; note?: string } = { resultat };
-    if (resultat === "email") corps.email = n;
-    else if (n) corps.note = n;
-    await agir(`/api/appels/${props.a.slug}`, corps);
-  };
   return (
     <Carte>
       <Text class="font-semibold text-foreground">{props.a.nom}</Text>
-      <Discret
-        texte={[
-          props.a.metier,
-          props.a.ville,
-          props.a.telephone,
-          props.a.statut,
-          props.a.score != null ? `score ${props.a.score}` : null,
-        ]
-          .filter(Boolean)
-          .join(" · ")}
+      <Discret texte={[props.a.metier, props.a.ville, props.a.telephone].filter(Boolean).join(" · ")} />
+      <Consigne
+        cible={`appel:${props.a.slug}`}
+        consigne={props.a.consigne}
+        placeholder="Ce qui s'est passé, ou quand rappeler / ce qu'il faut faire…"
       />
-      <Parcours p={props.a} />
-      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
-      <Liens liens={props.a.liens} />
-      <LineInput
-        value={note()}
-        onChange={(value) => note.set(value)}
-        placeholder="Note, ou email obtenu"
-        autoCapitalize="none"
-        class="rounded-(--radius) border border-border px-3 py-2 text-foreground"
-      />
-      {choix() ? (
-        <View class="gap-2 rounded-xl border border-border p-2">
-          <Text class="text-sm font-medium text-foreground">Résultat de l'appel</Text>
-          <View class="flex-row flex-wrap gap-2">
-            <Each of={RESULTATS} key={(r) => r.id}>
-              {(r) => (
-                <Bouton label={r().label} ton={r().id === "stop" ? "danger" : "neutre"} onPress={() => noter(r().id)} />
-              )}
-            </Each>
-          </View>
-          <Bouton label="Annuler" ton="neutre" onPress={() => choix.set(false)} />
+      <Details>
+        <View class="gap-2">
+          <Parcours p={props.a} />
+          <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
+          <Liens liens={props.a.liens} />
         </View>
-      ) : (
-        <Bouton label="Noter le résultat…" onPress={() => choix.set(true)} />
-      )}
-      <Consigne cible={`appel:${props.a.slug}`} consigne={props.a.consigne} />
+      </Details>
     </Carte>
   );
 }
@@ -406,98 +379,113 @@ function AFaire() {
   return (
     <View class="gap-2">
       <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f()?.appels ?? []).length} />
-      <Each of={f()?.appels ?? []} key={(a) => a.slug}>
+      <Each of={parPriorite(f()?.appels ?? [])} key={(a) => a.slug}>
         {(a) => <Appel a={a()} />}
       </Each>
 
       <Titre texte="Emails à valider" nombre={(f()?.emailsAValider ?? []).length} />
-      <Each of={f()?.emailsAValider ?? []} key={(e) => e.fichier}>
+      <Each of={parPriorite(f()?.emailsAValider ?? [])} key={(e) => e.fichier}>
         {(e) => (
           <Carte>
             <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
             <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
-            <Text class="text-sm text-foreground">{extrait(e().corps, 1200)}</Text>
-            <View class="flex-row gap-2">
-              <Bouton
-                label="Valider"
-                onPress={async () =>
-                  (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) &&
-                  agir(`/api/emails/${e().fichier}`, { decision: "valider" })
-                }
-              />
-              <Bouton
-                label="Refuser"
-                ton="danger"
-                onPress={async () =>
-                  (await confirmer("Refuser cet email ?")) &&
-                  agir(`/api/emails/${e().fichier}`, { decision: "refuser" })
-                }
-              />
-            </View>
+            <Text class="text-sm text-foreground">{extrait(e().corps, 160)}</Text>
             <Consigne
               cible={`email:${e().fichier}`}
               consigne={e().consigne}
-              placeholder="Ce que tu veux changer dans cet email, ou pourquoi le garder / le refuser…"
+              placeholder="Ce qu'il faut changer dans cet email, ou pourquoi le garder / le refuser…"
             />
+            <Details>
+              <View class="gap-2">
+                <Text class="text-sm text-foreground">{e().corps ?? ""}</Text>
+                <View class="flex-row gap-2">
+                  <Bouton
+                    label="Valider"
+                    onPress={async () =>
+                      (await confirmer("Valider cet email ?", "Il partira au prochain envoi.")) &&
+                      agir(`/api/emails/${e().fichier}`, { decision: "valider" })
+                    }
+                  />
+                  <Bouton
+                    label="Refuser"
+                    ton="danger"
+                    onPress={async () =>
+                      (await confirmer("Refuser cet email ?")) &&
+                      agir(`/api/emails/${e().fichier}`, { decision: "refuser" })
+                    }
+                  />
+                </View>
+              </View>
+            </Details>
           </Carte>
         )}
       </Each>
 
       <Titre texte="Réponses reçues" nombre={(f()?.reponses ?? []).length} />
-      <Each of={f()?.reponses ?? []} key={(r) => r.fichier}>
+      <Each of={parPriorite(f()?.reponses ?? [])} key={(r) => r.fichier}>
         {(r) => (
           <Carte>
             <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
             <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
-            <Text class="text-sm text-foreground">{extrait(r().texte, 1200)}</Text>
-            <Bouton
-              label="Marquer comme traitée"
-              ton="neutre"
-              onPress={() => agir(`/api/reponses/${r().fichier}`, {})}
-            />
+            <Text class="text-sm text-foreground">{extrait(r().texte, 160)}</Text>
             <Consigne
               cible={`reponse:${r().fichier}`}
               consigne={r().consigne}
               placeholder="Ce que tu veux répondre, ou comment traiter ce message…"
             />
+            <Details>
+              <View class="gap-2">
+                <Text class="text-sm text-foreground">{r().texte ?? ""}</Text>
+                <Bouton
+                  label="Marquer comme traitée"
+                  ton="neutre"
+                  onPress={() => agir(`/api/reponses/${r().fichier}`, {})}
+                />
+              </View>
+            </Details>
           </Carte>
         )}
       </Each>
 
       <Titre texte="Demandes des agents" nombre={(f()?.demandes ?? []).length} />
-      <Each of={f()?.demandes ?? []} key={(d) => d.fichier}>
+      <Each of={parPriorite(f()?.demandes ?? [])} key={(d) => d.fichier}>
         {(d) => (
           <Carte>
             <Text class="font-semibold text-foreground">{d().titre}</Text>
-            <Text class="text-sm text-foreground">{extrait(d().texte, 1500)}</Text>
-            <View class="flex-row gap-2">
-              <Bouton
-                label="Valider"
-                onPress={async () =>
-                  (await confirmer(`Valider : ${d().titre} ?`)) &&
-                  agir(`/api/demandes/${d().fichier}`, { decision: "validée" })
-                }
-              />
-              <Bouton
-                label="Refuser"
-                ton="danger"
-                onPress={async () =>
-                  (await confirmer(`Refuser : ${d().titre} ?`)) &&
-                  agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })
-                }
-              />
-            </View>
+            <Text class="text-sm text-foreground">{extrait(d().texte, 160)}</Text>
             <Consigne
               cible={`demande:${d().fichier}`}
               consigne={d().consigne}
               placeholder="Ta décision et pourquoi, ou ce qu'il faut regarder avant de trancher…"
             />
+            <Details>
+              <View class="gap-2">
+                <Text class="text-sm text-foreground">{d().texte ?? ""}</Text>
+                <View class="flex-row gap-2">
+                  <Bouton
+                    label="Valider"
+                    onPress={async () =>
+                      (await confirmer(`Valider : ${d().titre} ?`)) &&
+                      agir(`/api/demandes/${d().fichier}`, { decision: "validée" })
+                    }
+                  />
+                  <Bouton
+                    label="Refuser"
+                    ton="danger"
+                    onPress={async () =>
+                      (await confirmer(`Refuser : ${d().titre} ?`)) &&
+                      agir(`/api/demandes/${d().fichier}`, { decision: "refusée" })
+                    }
+                  />
+                </View>
+              </View>
+            </Details>
           </Carte>
         )}
       </Each>
 
       <Titre texte="Relances dues" nombre={(f()?.actionsDues ?? []).length} />
-      <Each of={f()?.actionsDues ?? []} key={(p) => p.slug}>
+      <Each of={parPriorite(f()?.actionsDues ?? [])} key={(p) => p.slug}>
         {(p) => (
           <Carte>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
@@ -507,6 +495,13 @@ function AFaire() {
               consigne={p().consigne}
               placeholder="Ce qu'il faut faire de cette relance, ou quand la reprendre…"
             />
+            <Details>
+              <View class="gap-2">
+                <Parcours p={p()} />
+                <Fiche slug={p().slug} apercu={p().motif} />
+                <Liens liens={p().liens} />
+              </View>
+            </Details>
           </Carte>
         )}
       </Each>
