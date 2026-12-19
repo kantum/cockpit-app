@@ -2,7 +2,6 @@ import {
   type AnimatedValue,
   computed,
   effect,
-  keymap,
   lifecycle,
   openUrl,
   platform,
@@ -32,7 +31,7 @@ import {
   sourceDocs,
   viderCacheDocs,
 } from "./documents";
-import LineInput from "./LineInput";
+import { filtre } from "./filtre";
 import { analyserMarkdown, type SectionDoc, type TitreDoc } from "./markdown";
 import { searchDocs } from "./search";
 
@@ -50,19 +49,8 @@ let arbreRef: TreeRef | undefined;
 let scrollCentral: ScrollRef | undefined;
 const refsSections = new Map<string, ViewRef>();
 
-const rechercheOuverte = signal(false);
-const filtre = signal("");
 const contenus = signal<Doc[] | null>(null);
 let chargementContenus = false;
-
-export function ouvrirRechercheDocs() {
-  rechercheOuverte.set(true);
-}
-
-function fermerRecherche() {
-  rechercheOuverte.set(false);
-  filtre.set("");
-}
 
 const cheminsFiltres = computed<Set<string> | null>(() => {
   const q = filtre().trim();
@@ -313,7 +301,10 @@ function Liste() {
   const total = () => entrees()?.length ?? 0;
   return (
     <View class="gap-2">
-      <Text class="text-xs text-muted-foreground">{`${filtre().trim() && cheminsFiltres() ? `${entreesVisibles().length} sur ` : ""}${total()} documents`}</Text>
+      <View class="flex-row items-center justify-between">
+        <Text class="text-xs text-muted-foreground">{`${filtre().trim() && cheminsFiltres() ? `${entreesVisibles().length} sur ` : ""}${total()} documents`}</Text>
+        <SourceDocs />
+      </View>
       {chargementListe() && entrees() === null ? (
         <Text class="py-4 text-sm text-muted-foreground">Chargement des documents…</Text>
       ) : null}
@@ -349,11 +340,28 @@ function Liste() {
   );
 }
 
+function SourceDocs() {
+  const local = () => sourceDocs() === "local";
+  return (
+    <If when={sourceDocs()}>
+      {() => (
+        <Text
+          accessibilityLabel={local() ? "Source : fichiers locaux" : "Source : service"}
+          class={`text-[11px] font-medium ${local() ? "text-green-700" : "text-muted-foreground"}`}
+        >
+          {local() ? "● local" : "● service"}
+        </Text>
+      )}
+    </If>
+  );
+}
+
 function Fichiers() {
   return (
     <View class="flex-1">
-      <View class="px-3 pt-3 pb-2">
+      <View class="flex-row items-center justify-between gap-2 px-3 pt-3 pb-2">
         <Text class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Fichiers</Text>
+        <SourceDocs />
       </View>
       {chargementListe() && entrees() === null ? (
         <Text class="px-3 py-2 text-sm text-muted-foreground">Chargement des documents…</Text>
@@ -436,48 +444,6 @@ function Sommaire() {
   );
 }
 
-function Barre() {
-  const nombre = () =>
-    cheminsFiltres() ? `${entreesVisibles().length} résultat${entreesVisibles().length > 1 ? "s" : ""}` : "";
-  return (
-    <View class="flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-2">
-      <If when={sourceDocs()}>
-        {(source) => (
-          <View
-            class={`rounded-full px-2.5 py-1 ${source() === "local" ? "bg-green-600/15" : "bg-muted"}`}
-            accessibilityLabel={source() === "local" ? "Source : fichiers locaux" : "Source : service"}
-          >
-            <Text class={`text-xs font-medium ${source() === "local" ? "text-green-700" : "text-muted-foreground"}`}>
-              {source() === "local"
-                ? "Fichiers locaux · ~/git/agence (non poussés inclus)"
-                : "Service du cockpit · version poussée sur GitHub"}
-            </Text>
-          </View>
-        )}
-      </If>
-      <View class="flex-1" />
-      <If when={rechercheOuverte()} else={<SmallButton label="Rechercher" onPress={ouvrirRechercheDocs} />}>
-        {() => (
-          <View class="w-80 flex-row items-center gap-2">
-            <View class="flex-1">
-              <LineInput
-                value={filtre()}
-                onChange={(v) => filtre.set(v)}
-                placeholder="Rechercher dans les docs…"
-                autoFocus
-                accessibilityLabel="Rechercher dans les docs"
-                class="rounded-(--radius) border border-border px-3 py-1.5 text-sm text-foreground"
-              />
-            </View>
-            <Text class="text-xs text-muted-foreground">{nombre()}</Text>
-            <SmallButton label="Fermer" onPress={fermerRecherche} />
-          </View>
-        )}
-      </If>
-    </View>
-  );
-}
-
 function Bureau(props: DocsProps) {
   return (
     <View class="flex-1 flex-row">
@@ -524,10 +490,6 @@ function Compact(props: DocsProps) {
 
 function Docs(props: DocsProps = {}) {
   effect(() => {
-    if (!rechercheOuverte()) return;
-    return keymap.bind("escape", fermerRecherche, { when: "always", overFocused: true });
-  });
-  effect(() => {
     if (!filtre().trim() || contenus() !== null || chargementContenus) return;
     chargementContenus = true;
     chargerTousDocs()
@@ -570,12 +532,7 @@ function Docs(props: DocsProps = {}) {
       return true;
     });
   }
-  return (
-    <View class="flex-1">
-      <Barre />
-      {large() ? <Bureau {...props} /> : <Compact {...props} />}
-    </View>
-  );
+  return large() ? <Bureau {...props} /> : <Compact {...props} />;
 }
 
 export default Docs;

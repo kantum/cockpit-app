@@ -55,9 +55,9 @@ export const SHORTCUTS = [
   {
     id: "find",
     group: "Général",
-    label: "Rechercher dans les docs",
+    label: "Filtrer l'onglet",
     keys: "mod+f",
-    keywords: ["filtrer", "find", "docs", "page", "cmd+f", "ctrl+f", "f"],
+    keywords: ["filtrer", "find", "onglet", "page", "cmd+f", "ctrl+f", "f"],
   },
   {
     id: "help",

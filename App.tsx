@@ -17,8 +17,9 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Scrollbar, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
-import Docs, { ouvrirDocument, ouvrirRechercheDocs, rafraichirDocs } from "./Docs";
+import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
+import { correspond, fermerFiltre, filtre, filtreActif, filtreOuvert, ouvrirFiltre } from "./filtre";
 import LineInput from "./LineInput";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
@@ -449,7 +450,23 @@ function Appel(props: { a: AppelProspect }) {
 }
 
 function AFaire() {
-  const f = () => etat()?.aFaire;
+  const brut = () => etat()?.aFaire;
+  const f = () => {
+    const a = brut();
+    if (!a || !filtreActif()) return a;
+    return {
+      ...a,
+      appels: a.appels.filter((x) =>
+        correspond(x.nom, x.slug, x.metier, x.ville, x.telephone, x.email, x.notes, x.motif),
+      ),
+      emailsAValider: a.emailsAValider.filter((x) => correspond(x.objet, x.a, x.email, x.prospect, x.corps, x.fichier)),
+      reponses: a.reponses.filter((x) => correspond(x.objet, x.de, x.prospect, x.texte, x.fichier)),
+      demandes: a.demandes.filter((x) => correspond(x.titre, x.texte, x.fichier)),
+      actionsDues: a.actionsDues.filter((x) =>
+        correspond(x.nom, x.slug, x.statut, x.ville, x.prochaine_action, x.motif),
+      ),
+    };
+  };
   const cles = () => [
     ...parPriorite(f()?.appels ?? []).map((a) => `appel:${a.slug}`),
     ...parPriorite(f()?.emailsAValider ?? []).map((e) => `email:${e.fichier}`),
@@ -587,7 +604,22 @@ function AFaire() {
 function Prospects() {
   const voirPerdus = signal(false);
   const liste = (): ResumeFiche[] =>
-    (etat()?.fiches ?? []).filter((p) => voirPerdus() || !["perdu", "opposé"].includes(p.statut));
+    (etat()?.fiches ?? []).filter(
+      (p) =>
+        (voirPerdus() || filtreActif() || !["perdu", "opposé"].includes(p.statut)) &&
+        correspond(
+          p.nom,
+          p.slug,
+          p.statut,
+          p.metier,
+          p.ville,
+          p.email,
+          p.telephone,
+          p.canal,
+          p.motif,
+          p.prochaine_action,
+        ),
+    );
   const compte = (): [string, number][] => Object.entries(etat()?.parStatut ?? {}).filter(([, n]) => n > 0);
   return (
     <View class="gap-2">
@@ -642,7 +674,7 @@ function Workflows() {
   return (
     <View class="gap-2">
       <Titre texte="Workflows" />
-      <Each of={LANCABLES} key={(w) => w.nom}>
+      <Each of={LANCABLES.filter((w) => correspond(w.label, w.nom))} key={(w) => w.nom}>
         {(w) => (
           <Carte>
             <Text class="font-semibold text-foreground">{w().label}</Text>
@@ -872,8 +904,7 @@ function Principal() {
     if (id === "find") {
       searchOpen.set(false);
       helpOpen.set(false);
-      onglet.set("docs");
-      ouvrirRechercheDocs();
+      ouvrirFiltre();
       return;
     }
     if (id === "help") {
@@ -890,6 +921,10 @@ function Principal() {
     searchOpen.set(false);
   };
   bindShortcuts(runShortcut);
+  effect(() => {
+    if (!filtreOuvert()) return;
+    return keymap.bind("escape", fermerFiltre, { when: "always", overFocused: true });
+  });
   const tab = (valeur: string, label: string) => (
     <Tab
       selected={onglet() === valeur}
@@ -977,6 +1012,27 @@ function Principal() {
           )}
         </If>
       </View>
+      <If when={filtreOuvert()}>
+        {() => (
+          <View class="pointer-events-none absolute top-0 right-4 left-4 items-end pt-[calc(env(safe-area-inset-top)+128px)]">
+            <View class="pointer-events-auto w-80 max-w-full flex-row items-center gap-2 rounded-xl border border-border bg-background p-1.5 shadow-lg">
+              <View class="flex-1">
+                <LineInput
+                  value={filtre()}
+                  onChange={(v) => filtre.set(v)}
+                  placeholder="Filtrer cet onglet…"
+                  autoFocus
+                  accessibilityLabel="Filtrer cet onglet"
+                  class="rounded-(--radius) px-2 py-1 text-sm text-foreground"
+                />
+              </View>
+              <Button onPress={fermerFiltre} accessibilityLabel="Fermer le filtre" class="cursor-pointer px-2 py-1">
+                <Text class="text-sm text-muted-foreground">✕</Text>
+              </Button>
+            </View>
+          </View>
+        )}
+      </If>
       <Dialog
         open={helpOpen()}
         animation="fade"
