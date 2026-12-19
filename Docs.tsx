@@ -252,7 +252,7 @@ function Apercu(props: DocsProps & { large: boolean }) {
                       tableHeaderCell: "text-muted-foreground",
                       rule: "my-6 border-border",
                       image: "rounded-lg",
-                      highlight: "rounded-md px-0.5 text-black",
+                      highlight: "rounded-sm text-black",
                     }}
                   />
                 </View>
