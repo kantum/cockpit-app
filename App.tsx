@@ -19,7 +19,21 @@ import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Scrollbar
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
 import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
-import { correspond, fermerFiltre, filtre, filtreActif, filtreOuvert, ouvrirFiltre } from "./filtre";
+import {
+  aller,
+  compter,
+  enregistrerRevelateur,
+  fermerFiltre,
+  filtre,
+  filtreActif,
+  filtreOuvert,
+  occurrences,
+  ouvrirFiltre,
+  positionCourante,
+  suivreRecherche,
+  totalMatches,
+  unites,
+} from "./filtre";
 import LineInput from "./LineInput";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
 import { badge, demarrerNotifications } from "./notifications";
@@ -33,6 +47,7 @@ import {
   stepResult,
 } from "./search";
 import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
+import Surligne from "./surligne";
 import type {
   AppelProspect,
   Consigne as ConsigneItem,
@@ -148,7 +163,10 @@ function Carte(props: { children: JSX.Element; cle?: string }) {
   return (
     <View
       ref={(r) => {
-        if (props.cle) refsCartes.set(props.cle, r);
+        if (props.cle) {
+          refsCartes.set(props.cle, r);
+          enregistrerRevelateur(props.cle, () => r.reveal({ vertical: "center", animated: true }));
+        }
       }}
       onPress={props.cle ? () => carteActive.set(props.cle ?? null) : undefined}
       class={`gap-2 rounded-xl border bg-card p-3 ${active() ? "border-blue-600" : "border-border"}`}
@@ -174,8 +192,12 @@ function Titre(props: { texte: string; nombre?: number }) {
   );
 }
 
-const Discret = (props: { texte?: string | null }) =>
-  props.texte ? <Text class="text-sm text-muted-foreground">{props.texte}</Text> : null;
+const Discret = (props: { texte?: string | null; cle?: string }) =>
+  props.texte ? <Surligne texte={props.texte} cle={props.cle} class="text-sm text-muted-foreground" /> : null;
+
+const Gras = (props: { texte?: string | null; cle?: string }) => (
+  <Surligne texte={props.texte} cle={props.cle} class="font-semibold text-foreground" />
+);
 
 const extrait = (t?: string | null, n = 400) => (t && t.length > n ? `${t.slice(0, n)}…` : (t ?? ""));
 
@@ -209,7 +231,7 @@ function mettreEnForme(texte: string) {
   return [champs.join("\n"), corps].filter(Boolean).join("\n\n");
 }
 
-function Fiche(props: { slug: string; apercu?: string | null }) {
+function Fiche(props: { slug: string; apercu?: string | null; cle?: string }) {
   const ouvert = signal(false);
   const texte = signal<string | null>(null);
   const basculer = async () => {
@@ -227,7 +249,7 @@ function Fiche(props: { slug: string; apercu?: string | null }) {
       {ouvert() ? (
         <Text class="text-sm text-foreground">{texte() ?? "Chargement de la fiche…"}</Text>
       ) : (
-        <Discret texte={extrait(props.apercu, 240)} />
+        <Discret texte={extrait(props.apercu, 240)} cle={props.cle} />
       )}
       <Button onPress={basculer} class="cursor-pointer self-start py-1">
         <Text class="text-sm font-medium text-blue-600">
@@ -327,15 +349,19 @@ function parPriorite<T extends { consigne?: ConsigneItem | null }>(items: T[]): 
   return [...items].sort((a, b) => Number(dejaRepondu(a)) - Number(dejaRepondu(b)));
 }
 
-function Apercu(props: { texte?: string | null; n?: number }) {
+function Apercu(props: { texte?: string | null; n?: number; cle?: string }) {
   const ouvert = signal(false);
   const n = () => props.n ?? 160;
   const long = () => (props.texte ?? "").length > n();
+  // Une occurrence cachée dans la partie tronquée doit rester visible, comme dans un navigateur.
+  const deplie = () => ouvert() || !long() || occurrences(props.texte ?? "").some(([a]) => a >= n());
   return (
     <View class="gap-1">
-      <Text class="text-sm text-foreground">
-        {ouvert() || !long() ? (props.texte ?? "") : extrait(props.texte, n())}
-      </Text>
+      <Surligne
+        texte={deplie() ? (props.texte ?? "") : extrait(props.texte, n())}
+        cle={props.cle}
+        class="text-sm text-foreground"
+      />
       {long() ? (
         <Button onPress={() => ouvert.set(!ouvert())} class="cursor-pointer self-start py-1">
           <Text class="text-sm font-medium text-blue-600">{ouvert() ? "Réduire" : "Voir le contexte"}</Text>
@@ -420,6 +446,14 @@ const RESULTATS_APPEL: { id: string; label: string; ton?: "danger" | "neutre" }[
   { id: "stop", label: "Ne plus contacter", ton: "danger" },
 ];
 
+const ligneAppel = (a: AppelProspect) => [a.metier, a.ville, a.telephone].filter(Boolean).join(" · ");
+const ligneReponse = (r: { de?: string | null; type?: string | null; prospect?: string | null }) =>
+  [r.de, r.type, r.prospect].filter(Boolean).join(" · ");
+const ligneRelance = (p: ResumeFiche) => [p.statut, p.ville, p.prochaine_action].filter(Boolean).join(" · ");
+const ligneFiche = (p: ResumeFiche) =>
+  [p.statut, p.metier, p.ville, p.score != null ? `score ${p.score}` : null, p.canal].filter(Boolean).join(" · ");
+const extraitFiche = (t?: string | null) => extrait(t, 240);
+
 function Appel(props: { a: AppelProspect }) {
   const noter = async (resultat: string, texte: string) => {
     const corps: { resultat: string; email?: string; note?: string } = { resultat };
@@ -434,9 +468,9 @@ function Appel(props: { a: AppelProspect }) {
   }));
   return (
     <Carte cle={`appel:${props.a.slug}`}>
-      <Text class="font-semibold text-foreground">{props.a.nom}</Text>
-      <Discret texte={[props.a.metier, props.a.ville, props.a.telephone].filter(Boolean).join(" · ")} />
-      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
+      <Gras texte={props.a.nom} cle={`appel:${props.a.slug}`} />
+      <Discret texte={ligneAppel(props.a)} cle={`appel:${props.a.slug}`} />
+      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} cle={`appel:${props.a.slug}`} />
       <Parcours p={props.a} />
       <Liens liens={props.a.liens} />
       <Reponse
@@ -450,23 +484,33 @@ function Appel(props: { a: AppelProspect }) {
 }
 
 function AFaire() {
-  const brut = () => etat()?.aFaire;
-  const f = () => {
-    const a = brut();
-    if (!a || !filtreActif()) return a;
-    return {
-      ...a,
-      appels: a.appels.filter((x) =>
-        correspond(x.nom, x.slug, x.metier, x.ville, x.telephone, x.email, x.notes, x.motif),
-      ),
-      emailsAValider: a.emailsAValider.filter((x) => correspond(x.objet, x.a, x.email, x.prospect, x.corps, x.fichier)),
-      reponses: a.reponses.filter((x) => correspond(x.objet, x.de, x.prospect, x.texte, x.fichier)),
-      demandes: a.demandes.filter((x) => correspond(x.titre, x.texte, x.fichier)),
-      actionsDues: a.actionsDues.filter((x) =>
-        correspond(x.nom, x.slug, x.statut, x.ville, x.prochaine_action, x.motif),
-      ),
-    };
-  };
+  const f = () => etat()?.aFaire;
+  effect(() => {
+    if (!filtre().trim()) return unites.set([]);
+    const a = f();
+    if (!a) return unites.set([]);
+    unites.set(
+      [
+        ...parPriorite(a.appels).map((x) => ({
+          cle: `appel:${x.slug}`,
+          n: compter(x.nom, ligneAppel(x), extraitFiche(x.motif || x.notes)),
+        })),
+        ...parPriorite(a.emailsAValider).map((x) => ({
+          cle: `email:${x.fichier}`,
+          n: compter(x.objet ?? x.fichier, `À : ${x.a ?? x.email ?? x.prospect ?? "?"}`, x.corps),
+        })),
+        ...parPriorite(a.reponses).map((x) => ({
+          cle: `reponse:${x.fichier}`,
+          n: compter(x.objet ?? x.fichier, ligneReponse(x), x.texte),
+        })),
+        ...parPriorite(a.demandes).map((x) => ({ cle: `demande:${x.fichier}`, n: compter(x.titre, x.texte) })),
+        ...parPriorite(a.actionsDues).map((x) => ({
+          cle: `relance:${x.slug}`,
+          n: compter(x.nom, ligneRelance(x), extraitFiche(x.motif)),
+        })),
+      ].filter((u) => u.n > 0),
+    );
+  });
   const cles = () => [
     ...parPriorite(f()?.appels ?? []).map((a) => `appel:${a.slug}`),
     ...parPriorite(f()?.emailsAValider ?? []).map((e) => `email:${e.fichier}`),
@@ -500,9 +544,9 @@ function AFaire() {
       <Each of={parPriorite(f()?.emailsAValider ?? [])} key={(e) => e.fichier}>
         {(e) => (
           <Carte cle={`email:${e().fichier}`}>
-            <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
-            <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
-            <Apercu texte={e().corps} />
+            <Gras texte={e().objet ?? e().fichier} cle={`email:${e().fichier}`} />
+            <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} cle={`email:${e().fichier}`} />
+            <Apercu texte={e().corps} cle={`email:${e().fichier}`} />
             <Reponse
               cible={`email:${e().fichier}`}
               consigne={e().consigne}
@@ -531,9 +575,9 @@ function AFaire() {
       <Each of={parPriorite(f()?.reponses ?? [])} key={(r) => r.fichier}>
         {(r) => (
           <Carte cle={`reponse:${r().fichier}`}>
-            <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
-            <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
-            <Apercu texte={r().texte} />
+            <Gras texte={r().objet ?? r().fichier} cle={`reponse:${r().fichier}`} />
+            <Discret texte={ligneReponse(r())} cle={`reponse:${r().fichier}`} />
+            <Apercu texte={r().texte} cle={`reponse:${r().fichier}`} />
             <Reponse
               cible={`reponse:${r().fichier}`}
               consigne={r().consigne}
@@ -554,8 +598,8 @@ function AFaire() {
       <Each of={parPriorite(f()?.demandes ?? [])} key={(d) => d.fichier}>
         {(d) => (
           <Carte cle={`demande:${d().fichier}`}>
-            <Text class="font-semibold text-foreground">{d().titre}</Text>
-            <Apercu texte={d().texte} />
+            <Gras texte={d().titre} cle={`demande:${d().fichier}`} />
+            <Apercu texte={d().texte} cle={`demande:${d().fichier}`} />
             <Reponse
               cible={`demande:${d().fichier}`}
               consigne={d().consigne}
@@ -584,9 +628,9 @@ function AFaire() {
       <Each of={parPriorite(f()?.actionsDues ?? [])} key={(p) => p.slug}>
         {(p) => (
           <Carte cle={`relance:${p().slug}`}>
-            <Text class="font-semibold text-foreground">{p().nom}</Text>
-            <Discret texte={[p().statut, p().ville, p().prochaine_action].filter(Boolean).join(" · ")} />
-            <Fiche slug={p().slug} apercu={p().motif} />
+            <Gras texte={p().nom} cle={`relance:${p().slug}`} />
+            <Discret texte={ligneRelance(p())} cle={`relance:${p().slug}`} />
+            <Fiche slug={p().slug} apercu={p().motif} cle={`relance:${p().slug}`} />
             <Parcours p={p()} />
             <Liens liens={p().liens} />
             <Reponse
@@ -604,22 +648,15 @@ function AFaire() {
 function Prospects() {
   const voirPerdus = signal(false);
   const liste = (): ResumeFiche[] =>
-    (etat()?.fiches ?? []).filter(
-      (p) =>
-        (voirPerdus() || filtreActif() || !["perdu", "opposé"].includes(p.statut)) &&
-        correspond(
-          p.nom,
-          p.slug,
-          p.statut,
-          p.metier,
-          p.ville,
-          p.email,
-          p.telephone,
-          p.canal,
-          p.motif,
-          p.prochaine_action,
-        ),
+    (etat()?.fiches ?? []).filter((p) => voirPerdus() || !["perdu", "opposé"].includes(p.statut));
+  effect(() => {
+    if (!filtre().trim()) return unites.set([]);
+    unites.set(
+      liste()
+        .map((p) => ({ cle: `fiche:${p.slug}`, n: compter(p.nom, ligneFiche(p), extraitFiche(p.motif)) }))
+        .filter((u) => u.n > 0),
     );
+  });
   const compte = (): [string, number][] => Object.entries(etat()?.parStatut ?? {}).filter(([, n]) => n > 0);
   return (
     <View class="gap-2">
@@ -639,15 +676,11 @@ function Prospects() {
       />
       <Each of={liste()} key={(p) => p.slug}>
         {(p) => (
-          <Carte>
-            <Text class="font-semibold text-foreground">{p().nom}</Text>
-            <Discret
-              texte={[p().statut, p().metier, p().ville, p().score != null ? `score ${p().score}` : null, p().canal]
-                .filter(Boolean)
-                .join(" · ")}
-            />
+          <Carte cle={`fiche:${p().slug}`}>
+            <Gras texte={p().nom} cle={`fiche:${p().slug}`} />
+            <Discret texte={ligneFiche(p())} cle={`fiche:${p().slug}`} />
             <Parcours p={p()} />
-            <Fiche slug={p().slug} apercu={p().motif} />
+            <Fiche slug={p().slug} apercu={p().motif} cle={`fiche:${p().slug}`} />
             <Liens liens={p().liens} />
           </Carte>
         )}
@@ -671,14 +704,23 @@ function Workflows() {
           .slice(0, 16)
           .replace("T", " ")} · ${r.evenement}`
       : "jamais lancé";
+  effect(() => {
+    if (!filtre().trim()) return unites.set([]);
+    unites.set(
+      LANCABLES.map((w) => ({
+        cle: `workflow:${w.nom}`,
+        n: compter(w.label, `Dernier : ${resume(run(w.nom))}`),
+      })).filter((u) => u.n > 0),
+    );
+  });
   return (
     <View class="gap-2">
       <Titre texte="Workflows" />
-      <Each of={LANCABLES.filter((w) => correspond(w.label, w.nom))} key={(w) => w.nom}>
+      <Each of={LANCABLES} key={(w) => w.nom}>
         {(w) => (
-          <Carte>
-            <Text class="font-semibold text-foreground">{w().label}</Text>
-            <Discret texte={`Dernier : ${resume(run(w().nom))}`} />
+          <Carte cle={`workflow:${w().nom}`}>
+            <Gras texte={w().label} cle={`workflow:${w().nom}`} />
+            <Discret texte={`Dernier : ${resume(run(w().nom))}`} cle={`workflow:${w().nom}`} />
             <View class="flex-row gap-2">
               <Bouton
                 label="Lancer"
@@ -922,8 +964,23 @@ function Principal() {
   };
   bindShortcuts(runShortcut);
   effect(() => {
+    unites();
+    suivreRecherche();
+  });
+  effect(() => {
     if (!filtreOuvert()) return;
-    return keymap.bind("escape", fermerFiltre, { when: "always", overFocused: true });
+    const offEsc = keymap.bind("escape", fermerFiltre, { when: "always", overFocused: true });
+    const offEnter = keymap.bind("enter", () => aller(1), { when: "always", overFocused: true, repeat: true });
+    const offPrev = keymap.bind("shift+enter", () => aller(-1), { when: "always", overFocused: true, repeat: true });
+    const offG = keymap.bind("mod+g", () => aller(1), { when: "always", overFocused: true, repeat: true });
+    const offShiftG = keymap.bind("mod+shift+g", () => aller(-1), { when: "always", overFocused: true, repeat: true });
+    return () => {
+      offEsc();
+      offEnter();
+      offPrev();
+      offG();
+      offShiftG();
+    };
   });
   const tab = (valeur: string, label: string) => (
     <Tab
@@ -1020,13 +1077,30 @@ function Principal() {
                 <LineInput
                   value={filtre()}
                   onChange={(v) => filtre.set(v)}
-                  placeholder="Filtrer cet onglet…"
+                  placeholder="Rechercher dans la page…"
                   autoFocus
-                  accessibilityLabel="Filtrer cet onglet"
+                  accessibilityLabel="Rechercher dans la page"
                   class="rounded-(--radius) px-2 py-1 text-sm text-foreground"
                 />
               </View>
-              <Button onPress={fermerFiltre} accessibilityLabel="Fermer le filtre" class="cursor-pointer px-2 py-1">
+              <Text class="text-xs text-muted-foreground">
+                {filtreActif() ? `${positionCourante()}/${totalMatches()}` : ""}
+              </Text>
+              <Button
+                onPress={() => aller(-1)}
+                accessibilityLabel="Occurrence précédente"
+                class="cursor-pointer px-1.5 py-1"
+              >
+                <Text class="text-sm text-muted-foreground">↑</Text>
+              </Button>
+              <Button
+                onPress={() => aller(1)}
+                accessibilityLabel="Occurrence suivante"
+                class="cursor-pointer px-1.5 py-1"
+              >
+                <Text class="text-sm text-muted-foreground">↓</Text>
+              </Button>
+              <Button onPress={fermerFiltre} accessibilityLabel="Fermer la recherche" class="cursor-pointer px-2 py-1">
                 <Text class="text-sm text-muted-foreground">✕</Text>
               </Button>
             </View>

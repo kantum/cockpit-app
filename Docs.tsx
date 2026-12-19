@@ -19,7 +19,6 @@ import { NonConnecte } from "./api";
 import {
   type ArbreNoeud,
   chargerEntrees,
-  chargerTousDocs,
   construireArbre,
   type Doc,
   dossiersParents,
@@ -31,9 +30,18 @@ import {
   sourceDocs,
   viderCacheDocs,
 } from "./documents";
-import { filtre } from "./filtre";
+import {
+  COULEUR_COURANT,
+  COULEUR_MATCH,
+  compter,
+  enregistrerRevelateur,
+  filtre,
+  surlignerDocument,
+  texteDocument,
+  uniteCourante,
+  unites,
+} from "./filtre";
 import { analyserMarkdown, type SectionDoc, type TitreDoc } from "./markdown";
-import { searchDocs } from "./search";
 
 const entrees = signal<EntreeDoc[] | null>(null);
 const chargementListe = signal(false);
@@ -49,35 +57,7 @@ let arbreRef: TreeRef | undefined;
 let scrollCentral: ScrollRef | undefined;
 const refsSections = new Map<string, ViewRef>();
 
-const contenus = signal<Doc[] | null>(null);
-let chargementContenus = false;
-
-const cheminsFiltres = computed<Set<string> | null>(() => {
-  const q = filtre().trim();
-  const docs = contenus();
-  if (!q || !docs) return null;
-  const trouves = searchDocs(docs, q, 100000).flatMap((r) => (r.target.kind === "doc" ? [r.target.path] : []));
-  return new Set(trouves);
-});
-const entreesVisibles = computed<EntreeDoc[]>(() => {
-  const liste = entrees() ?? [];
-  const retenus = cheminsFiltres();
-  return retenus ? liste.filter((e) => retenus.has(e.chemin)) : liste;
-});
-const arbre = computed<ArbreNoeud[]>(() => construireArbre(entreesVisibles()));
-const dossiersFiltres = computed<string[]>(() => {
-  const ids: string[] = [];
-  const parcourir = (noeuds: ArbreNoeud[]) => {
-    for (const n of noeuds) {
-      if (n.children) {
-        ids.push(n.id);
-        parcourir(n.children);
-      }
-    }
-  };
-  parcourir(arbre());
-  return ids;
-});
+const arbre = computed<ArbreNoeud[]>(() => construireArbre(entrees() ?? []));
 const chemins = computed<Set<string>>(() => new Set((entrees() ?? []).map((e) => e.chemin)));
 const analyse = computed(() => {
   const d = doc();
@@ -155,7 +135,6 @@ function fermerDocument() {
 
 export async function rafraichirDocs() {
   viderCacheDocs();
-  contenus.set(null);
   await chargerListe(true);
   const chemin = ouvert();
   if (chemin) await chargerDocument(chemin, true);
@@ -238,11 +217,16 @@ function Apercu(props: DocsProps & { large: boolean }) {
                   ref={(r) => {
                     const ancre = s().ancre;
                     if (ancre) refsSections.set(`${chemin()}#${ancre}`, r);
+                    const cle = `${chemin()}#${ancre ?? "__intro"}`;
+                    enregistrerRevelateur(cle, () => r.reveal({ vertical: "center", animated: true }));
                   }}
                   class={s().ancre ? "pt-4" : undefined}
                 >
                   <TextView
-                    document={s().document}
+                    document={surlignerDocument(
+                      s().document,
+                      uniteCourante() === `${chemin()}#${s().ancre ?? "__intro"}` ? COULEUR_COURANT : COULEUR_MATCH,
+                    )}
                     selectable
                     codeBlockScrollbar={false}
                     tableScrollbar={false}
@@ -268,6 +252,7 @@ function Apercu(props: DocsProps & { large: boolean }) {
                       tableHeaderCell: "text-muted-foreground",
                       rule: "my-6 border-border",
                       image: "rounded-lg",
+                      highlight: "rounded-md px-0.5 text-black",
                     }}
                   />
                 </View>
@@ -297,12 +282,12 @@ function Apercu(props: DocsProps & { large: boolean }) {
 }
 
 function Liste() {
-  const groupes = (): GroupeDocs[] => grouperParSection(entreesVisibles());
+  const groupes = (): GroupeDocs[] => grouperParSection(entrees() ?? []);
   const total = () => entrees()?.length ?? 0;
   return (
     <View class="gap-2">
       <View class="flex-row items-center justify-between">
-        <Text class="text-xs text-muted-foreground">{`${filtre().trim() && cheminsFiltres() ? `${entreesVisibles().length} sur ` : ""}${total()} documents`}</Text>
+        <Text class="text-xs text-muted-foreground">{`${total()} documents`}</Text>
         <SourceDocs />
       </View>
       {chargementListe() && entrees() === null ? (
@@ -382,7 +367,7 @@ function Fichiers() {
             if (chemin) r.revealItem(chemin);
           }}
           items={arbre()}
-          expanded={filtre().trim() && cheminsFiltres() ? dossiersFiltres() : dossiersOuverts()}
+          expanded={dossiersOuverts()}
           selected={ouvert()}
           onExpandedChange={({ expanded }) => dossiersOuverts.set(expanded)}
           onSelectedChange={({ selected }) => {
@@ -490,14 +475,16 @@ function Compact(props: DocsProps) {
 
 function Docs(props: DocsProps = {}) {
   effect(() => {
-    if (!filtre().trim() || contenus() !== null || chargementContenus) return;
-    chargementContenus = true;
-    chargerTousDocs()
-      .then((docs) => contenus.set(docs))
-      .catch(() => {})
-      .finally(() => {
-        chargementContenus = false;
-      });
+    const q = filtre();
+    const chemin = ouvert();
+    const sections = analyse()?.sections ?? [];
+    unites.set(
+      q.trim() && chemin
+        ? sections
+            .map((s) => ({ cle: `${chemin}#${s.ancre ?? "__intro"}`, n: compter(texteDocument(s.document)) }))
+            .filter((u) => u.n > 0)
+        : [],
+    );
   });
   let etaitActive = true;
   effect(() => {

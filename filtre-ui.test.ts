@@ -16,7 +16,7 @@ const ETAT = {
   workflows: {},
 };
 
-test("mod+f filtre l'onglet courant avec un champ par-dessus", async () => {
+test("mod+f surligne les occurrences sans masquer le reste", async () => {
   const app = await open("./App.tsx", {
     platform: "ios",
     width: 900,
@@ -31,11 +31,10 @@ test("mod+f filtre l'onglet courant avec un champ par-dessus", async () => {
   await app.press("role:tab[Prospects]");
   await app.waitFor("text:Garage Martin");
   await app.keyboard.press("mod+f");
-  await app.waitFor("label:Filtrer cet onglet");
-  await app.type("label:Filtrer cet onglet", "ble");
-  await app.waitFor("text:Garage Martin", { state: "gone" });
-  expect(app.texts()).toContain("Blé d'or");
+  await app.waitFor("label:Rechercher dans la page");
+  await app.type("label:Rechercher dans la page", "ble");
+  await app.waitUntil(() => app.texts().includes("1/1"));
+  expect(app.texts().some((t) => t.includes("Garage Martin"))).toBe(true);
   await app.keyboard.press("escape");
-  await app.waitFor("label:Filtrer cet onglet", { state: "gone" });
-  await app.waitFor("text:Garage Martin");
+  await app.waitFor("label:Rechercher dans la page", { state: "gone" });
 });
