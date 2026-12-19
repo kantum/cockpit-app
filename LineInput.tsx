@@ -11,6 +11,7 @@ export type LineInputProps = {
   autoFocus?: boolean;
   autoCorrect?: boolean;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
+  focusKey?: number;
 };
 
 const HISTORY_LIMIT = 100;
@@ -18,7 +19,7 @@ const HISTORY_LIMIT = 100;
 export default function LineInput(props: LineInputProps) {
   const focused = signal(false);
   const selection = signal({ start: 0, end: 0 });
-  let input: { setSelection(start: number, end?: number): void } | undefined;
+  let input: { setSelection(start: number, end?: number): void; focus(): void } | undefined;
   let history: LineState[] = [];
   let lastValue = props.value;
 
@@ -58,6 +59,12 @@ export default function LineInput(props: LineInputProps) {
       lastValue = value;
       history = [];
     }
+  });
+  effect(() => {
+    if (props.focusKey === undefined) return;
+    input?.focus();
+    const fin = props.value.length;
+    input?.setSelection(0, fin);
   });
   effect(() => {
     if (!focused()) return;

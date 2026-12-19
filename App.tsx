@@ -22,6 +22,7 @@ import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
 import {
   aller,
   compter,
+  demandeFocus,
   enregistrerRevelateur,
   fermerFiltre,
   filtre,
@@ -972,6 +973,8 @@ function Principal() {
     const offEsc = keymap.bind("escape", fermerFiltre, { when: "always", overFocused: true });
     const offEnter = keymap.bind("enter", () => aller(1), { when: "always", overFocused: true, repeat: true });
     const offPrev = keymap.bind("shift+enter", () => aller(-1), { when: "always", overFocused: true, repeat: true });
+    const offN = keymap.bind("ctrl+n", () => aller(1), { when: "always", overFocused: true, repeat: true });
+    const offP = keymap.bind("ctrl+p", () => aller(-1), { when: "always", overFocused: true, repeat: true });
     const offG = keymap.bind("mod+g", () => aller(1), { when: "always", overFocused: true, repeat: true });
     const offShiftG = keymap.bind("mod+shift+g", () => aller(-1), { when: "always", overFocused: true, repeat: true });
     return () => {
@@ -980,6 +983,8 @@ function Principal() {
       offPrev();
       offG();
       offShiftG();
+      offN();
+      offP();
     };
   });
   const tab = (valeur: string, label: string) => (
@@ -1078,6 +1083,7 @@ function Principal() {
                   value={filtre()}
                   onChange={(v) => filtre.set(v)}
                   placeholder="Rechercher dans la page…"
+                  focusKey={demandeFocus()}
                   autoFocus
                   accessibilityLabel="Rechercher dans la page"
                   class="rounded-(--radius) px-2 py-1 text-sm text-foreground"

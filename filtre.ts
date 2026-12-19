@@ -12,8 +12,12 @@ const revelateurs = new Map<string, () => void>();
 export const COULEUR_MATCH = "#fde68a";
 export const COULEUR_COURANT = "#fb923c";
 
+// Incrémenté à chaque Cmd+F : le champ reprend le focus même s'il était déjà ouvert.
+export const demandeFocus = signal(0);
+
 export function ouvrirFiltre() {
   filtreOuvert.set(true);
+  demandeFocus.set(demandeFocus() + 1);
 }
 
 export function fermerFiltre() {
