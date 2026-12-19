@@ -982,6 +982,13 @@ function Principal() {
       else openSearch();
       return;
     }
+    if (id === "prev-tab" || id === "next-tab") {
+      const ordre = ["faire", "prospects", "workflows", "docs"];
+      const i = Math.max(0, ordre.indexOf(onglet()));
+      const pas = id === "next-tab" ? 1 : -1;
+      onglet.set(ordre[(i + pas + ordre.length) % ordre.length]);
+      return;
+    }
     if (id === "find") {
       searchOpen.set(false);
       helpOpen.set(false);

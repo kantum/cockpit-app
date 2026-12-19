@@ -39,6 +39,20 @@ export const SHORTCUTS = [
     keywords: ["onglet", "tab", "document", "doc", "4"],
   },
   {
+    id: "prev-tab",
+    group: "Onglets",
+    label: "Onglet précédent",
+    keys: "mod+shift+[",
+    keywords: ["onglet", "tab", "precedent", "gauche", "cmd+{", "{"],
+  },
+  {
+    id: "next-tab",
+    group: "Onglets",
+    label: "Onglet suivant",
+    keys: "mod+shift+]",
+    keywords: ["onglet", "tab", "suivant", "droite", "cmd+}", "}"],
+  },
+  {
     id: "refresh",
     group: "Général",
     label: "Actualiser",
@@ -69,7 +83,7 @@ export const SHORTCUTS = [
 ] as const satisfies readonly ShortcutDefinition[];
 
 export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
-export type TabId = Exclude<ShortcutId, "refresh" | "search" | "find" | "help">;
+export type TabId = Exclude<ShortcutId, "refresh" | "search" | "find" | "help" | "prev-tab" | "next-tab">;
 export type Shortcut = (typeof SHORTCUTS)[number];
 
 const normalize = (text: string) =>

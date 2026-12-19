@@ -8,7 +8,7 @@ describe("shortcuts", () => {
   });
 
   test("les onglets utilisent mod+1 à mod+4", () => {
-    const tabs = SHORTCUTS.filter((shortcut) => shortcut.group === "Onglets");
+    const tabs = SHORTCUTS.filter((shortcut) => shortcut.group === "Onglets" && /^mod\+\d$/.test(shortcut.keys));
     expect(tabs.map((shortcut) => shortcut.keys)).toEqual(["mod+1", "mod+2", "mod+3", "mod+4"]);
     expect(tabs.map((shortcut) => shortcut.id)).toEqual(["faire", "prospects", "workflows", "docs"]);
   });
@@ -19,6 +19,11 @@ describe("shortcuts", () => {
     const items = shortcutItems();
     expect(items.find((item) => item.id === "help")?.shortcut).toBe("shift+/");
     expect(items.every((item) => item.label.length > 0 && (item.keywords?.length ?? 0) > 0)).toBe(true);
+  });
+
+  test("Cmd+{ et Cmd+} changent d'onglet", () => {
+    expect(SHORTCUTS.find((shortcut) => shortcut.id === "prev-tab")?.keys).toBe("mod+shift+[");
+    expect(SHORTCUTS.find((shortcut) => shortcut.id === "next-tab")?.keys).toBe("mod+shift+]");
   });
 
   test("la recherche globale s'ouvre avec mod+k", () => {
@@ -37,7 +42,7 @@ describe("shortcuts", () => {
   });
 
   test("Ctrl+N et Ctrl+P avancent et reculent en bouclant", () => {
-    const tabs = SHORTCUTS.filter((shortcut) => shortcut.group === "Onglets");
+    const tabs = SHORTCUTS.filter((shortcut) => shortcut.group === "Onglets" && /^mod\+\d$/.test(shortcut.keys));
     expect(stepShortcut(tabs, null, 1)?.id).toBe("faire");
     expect(stepShortcut(tabs, null, -1)?.id).toBe("docs");
     expect(stepShortcut(tabs, "faire", 1)?.id).toBe("prospects");

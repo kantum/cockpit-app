@@ -53,3 +53,32 @@ test("Ctrl+N et Ctrl+P naviguent dans la palette des raccourcis", async () => {
   await app.waitUntil(() => highlighted(app) === "Prospects");
   expect(app.texts()).toContain("Prospects");
 });
+
+test("Cmd+} et Cmd+{ passent à l'onglet suivant et précédent", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": {
+        body: {
+          date: "2026-12-19",
+          parStatut: {},
+          aFaire: { appels: [], emailsAValider: [], reponses: [], demandes: [], actionsDues: [] },
+          emailsEnAttente: [],
+          fiches: [],
+          workflows: {},
+        },
+      },
+      "GET https://cockpit.durot.co/api/notifications": { body: { serveur: "https://ntfy.sh", sujet: null } },
+    },
+  });
+  await app.waitFor("role:tab[À faire]");
+  await app.keyboard.press("mod+shift+]");
+  await app.waitUntil(() => app.accessibility("role:tab[Prospects]")?.selected === true);
+  await app.keyboard.press("mod+shift+[");
+  await app.waitUntil(() => app.accessibility("role:tab[À faire]")?.selected === true);
+  await app.keyboard.press("mod+shift+[");
+  await app.waitUntil(() => app.accessibility("role:tab[Docs]")?.selected === true);
+});
