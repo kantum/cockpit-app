@@ -193,8 +193,10 @@ function Titre(props: { texte: string; nombre?: number }) {
   );
 }
 
-const Discret = (props: { texte?: string | null; cle?: string }) =>
-  props.texte ? <Surligne texte={props.texte} cle={props.cle} class="text-sm text-muted-foreground" /> : null;
+const Discret = (props: { texte?: string | null; cle?: string; decalage?: number }) =>
+  props.texte ? (
+    <Surligne texte={props.texte} cle={props.cle} decalage={props.decalage} class="text-sm text-muted-foreground" />
+  ) : null;
 
 const Gras = (props: { texte?: string | null; cle?: string }) => (
   <Surligne texte={props.texte} cle={props.cle} class="font-semibold text-foreground" />
@@ -232,7 +234,7 @@ function mettreEnForme(texte: string) {
   return [champs.join("\n"), corps].filter(Boolean).join("\n\n");
 }
 
-function Fiche(props: { slug: string; apercu?: string | null; cle?: string }) {
+function Fiche(props: { slug: string; apercu?: string | null; cle?: string; decalage?: number }) {
   const ouvert = signal(false);
   const texte = signal<string | null>(null);
   const basculer = async () => {
@@ -250,7 +252,7 @@ function Fiche(props: { slug: string; apercu?: string | null; cle?: string }) {
       {ouvert() ? (
         <Text class="text-sm text-foreground">{texte() ?? "Chargement de la fiche…"}</Text>
       ) : (
-        <Discret texte={extrait(props.apercu, 240)} cle={props.cle} />
+        <Discret texte={extrait(props.apercu, 240)} cle={props.cle} decalage={props.decalage} />
       )}
       <Button onPress={basculer} class="cursor-pointer self-start py-1">
         <Text class="text-sm font-medium text-blue-600">
@@ -350,7 +352,7 @@ function parPriorite<T extends { consigne?: ConsigneItem | null }>(items: T[]): 
   return [...items].sort((a, b) => Number(dejaRepondu(a)) - Number(dejaRepondu(b)));
 }
 
-function Apercu(props: { texte?: string | null; n?: number; cle?: string }) {
+function Apercu(props: { texte?: string | null; n?: number; cle?: string; decalage?: number }) {
   const ouvert = signal(false);
   const n = () => props.n ?? 160;
   const long = () => (props.texte ?? "").length > n();
@@ -361,6 +363,7 @@ function Apercu(props: { texte?: string | null; n?: number; cle?: string }) {
       <Surligne
         texte={deplie() ? (props.texte ?? "") : extrait(props.texte, n())}
         cle={props.cle}
+        decalage={props.decalage}
         class="text-sm text-foreground"
       />
       {long() ? (
@@ -470,8 +473,13 @@ function Appel(props: { a: AppelProspect }) {
   return (
     <Carte cle={`appel:${props.a.slug}`}>
       <Gras texte={props.a.nom} cle={`appel:${props.a.slug}`} />
-      <Discret texte={ligneAppel(props.a)} cle={`appel:${props.a.slug}`} />
-      <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} cle={`appel:${props.a.slug}`} />
+      <Discret texte={ligneAppel(props.a)} cle={`appel:${props.a.slug}`} decalage={compter(props.a.nom)} />
+      <Fiche
+        slug={props.a.slug}
+        apercu={props.a.motif || props.a.notes}
+        cle={`appel:${props.a.slug}`}
+        decalage={compter(props.a.nom, ligneAppel(props.a))}
+      />
       <Parcours p={props.a} />
       <Liens liens={props.a.liens} />
       <Reponse
@@ -546,8 +554,16 @@ function AFaire() {
         {(e) => (
           <Carte cle={`email:${e().fichier}`}>
             <Gras texte={e().objet ?? e().fichier} cle={`email:${e().fichier}`} />
-            <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} cle={`email:${e().fichier}`} />
-            <Apercu texte={e().corps} cle={`email:${e().fichier}`} />
+            <Discret
+              texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`}
+              cle={`email:${e().fichier}`}
+              decalage={compter(e().objet ?? e().fichier)}
+            />
+            <Apercu
+              texte={e().corps}
+              cle={`email:${e().fichier}`}
+              decalage={compter(e().objet ?? e().fichier, `À : ${e().a ?? e().email ?? e().prospect ?? "?"}`)}
+            />
             <Reponse
               cible={`email:${e().fichier}`}
               consigne={e().consigne}
@@ -577,8 +593,16 @@ function AFaire() {
         {(r) => (
           <Carte cle={`reponse:${r().fichier}`}>
             <Gras texte={r().objet ?? r().fichier} cle={`reponse:${r().fichier}`} />
-            <Discret texte={ligneReponse(r())} cle={`reponse:${r().fichier}`} />
-            <Apercu texte={r().texte} cle={`reponse:${r().fichier}`} />
+            <Discret
+              texte={ligneReponse(r())}
+              cle={`reponse:${r().fichier}`}
+              decalage={compter(r().objet ?? r().fichier)}
+            />
+            <Apercu
+              texte={r().texte}
+              cle={`reponse:${r().fichier}`}
+              decalage={compter(r().objet ?? r().fichier, ligneReponse(r()))}
+            />
             <Reponse
               cible={`reponse:${r().fichier}`}
               consigne={r().consigne}
@@ -600,7 +624,7 @@ function AFaire() {
         {(d) => (
           <Carte cle={`demande:${d().fichier}`}>
             <Gras texte={d().titre} cle={`demande:${d().fichier}`} />
-            <Apercu texte={d().texte} cle={`demande:${d().fichier}`} />
+            <Apercu texte={d().texte} cle={`demande:${d().fichier}`} decalage={compter(d().titre)} />
             <Reponse
               cible={`demande:${d().fichier}`}
               consigne={d().consigne}
@@ -630,8 +654,13 @@ function AFaire() {
         {(p) => (
           <Carte cle={`relance:${p().slug}`}>
             <Gras texte={p().nom} cle={`relance:${p().slug}`} />
-            <Discret texte={ligneRelance(p())} cle={`relance:${p().slug}`} />
-            <Fiche slug={p().slug} apercu={p().motif} cle={`relance:${p().slug}`} />
+            <Discret texte={ligneRelance(p())} cle={`relance:${p().slug}`} decalage={compter(p().nom)} />
+            <Fiche
+              slug={p().slug}
+              apercu={p().motif}
+              cle={`relance:${p().slug}`}
+              decalage={compter(p().nom, ligneRelance(p()))}
+            />
             <Parcours p={p()} />
             <Liens liens={p().liens} />
             <Reponse
@@ -679,9 +708,14 @@ function Prospects() {
         {(p) => (
           <Carte cle={`fiche:${p().slug}`}>
             <Gras texte={p().nom} cle={`fiche:${p().slug}`} />
-            <Discret texte={ligneFiche(p())} cle={`fiche:${p().slug}`} />
+            <Discret texte={ligneFiche(p())} cle={`fiche:${p().slug}`} decalage={compter(p().nom)} />
             <Parcours p={p()} />
-            <Fiche slug={p().slug} apercu={p().motif} cle={`fiche:${p().slug}`} />
+            <Fiche
+              slug={p().slug}
+              apercu={p().motif}
+              cle={`fiche:${p().slug}`}
+              decalage={compter(p().nom, ligneFiche(p()))}
+            />
             <Liens liens={p().liens} />
           </Carte>
         )}
@@ -721,7 +755,11 @@ function Workflows() {
         {(w) => (
           <Carte cle={`workflow:${w().nom}`}>
             <Gras texte={w().label} cle={`workflow:${w().nom}`} />
-            <Discret texte={`Dernier : ${resume(run(w().nom))}`} cle={`workflow:${w().nom}`} />
+            <Discret
+              texte={`Dernier : ${resume(run(w().nom))}`}
+              cle={`workflow:${w().nom}`}
+              decalage={compter(w().label)}
+            />
             <View class="flex-row gap-2">
               <Bouton
                 label="Lancer"

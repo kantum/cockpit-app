@@ -7,6 +7,8 @@ export const filtre = signal("");
 // Les blocs de l'onglet visible qui contiennent la recherche, dans l'ordre d'affichage.
 export const unites = signal<{ cle: string; n: number }[]>([]);
 export const uniteCourante = signal<string | null>(null);
+// Rang de l'occurrence courante dans son bloc : Suivant avance d'une occurrence, pas d'un bloc.
+export const indexCourant = signal(0);
 const revelateurs = new Map<string, () => void>();
 
 export const COULEUR_MATCH = "#fde68a";
@@ -24,6 +26,7 @@ export function fermerFiltre() {
   filtreOuvert.set(false);
   filtre.set("");
   uniteCourante.set(null);
+  indexCourant.set(0);
 }
 
 export function filtreActif(): boolean {
@@ -40,10 +43,29 @@ export function aller(delta: 1 | -1) {
   const liste = unites();
   if (!liste.length) return;
   const i = liste.findIndex((u) => u.cle === uniteCourante());
-  const j = i < 0 ? (delta > 0 ? 0 : liste.length - 1) : (i + delta + liste.length) % liste.length;
-  const cle = liste[j].cle;
+  if (i < 0) {
+    const u = delta > 0 ? liste[0] : liste[liste.length - 1];
+    choisir(u.cle, delta > 0 ? 0 : u.n - 1);
+    return;
+  }
+  const k = indexCourant() + delta;
+  if (k >= 0 && k < liste[i].n) {
+    choisir(liste[i].cle, k);
+    return;
+  }
+  const j = (i + delta + liste.length) % liste.length;
+  choisir(liste[j].cle, delta > 0 ? 0 : liste[j].n - 1);
+}
+
+function choisir(cle: string, index: number) {
+  const changeDeBloc = cle !== uniteCourante();
   uniteCourante.set(cle);
-  revelateurs.get(cle)?.();
+  indexCourant.set(index);
+  if (changeDeBloc) revelateurs.get(cle)?.();
+}
+
+export function couleurOccurrence(cle: string | undefined, index: number): string {
+  return cle && uniteCourante() === cle && indexCourant() === index ? COULEUR_COURANT : COULEUR_MATCH;
 }
 
 // Comme un navigateur : la première occurrence devient courante quand la recherche change.
@@ -53,13 +75,14 @@ export function suivreRecherche() {
   if (courant && liste.some((u) => u.cle === courant)) return;
   const premiere = liste[0]?.cle ?? null;
   uniteCourante.set(premiere);
+  indexCourant.set(0);
   if (premiere) revelateurs.get(premiere)?.();
 }
 
 export function positionCourante(): number {
   let avant = 0;
   for (const u of unites()) {
-    if (u.cle === uniteCourante()) return avant + 1;
+    if (u.cle === uniteCourante()) return avant + Math.min(indexCourant(), u.n - 1) + 1;
     avant += u.n;
   }
   return 0;
@@ -101,7 +124,7 @@ export function compter(...textes: (string | null | undefined)[]): number {
   return textes.reduce((s, t) => s + (t ? occurrences(t).length : 0), 0);
 }
 
-function surlignerInlines(inlines: TextViewInline[], couleur: string): TextViewInline[] {
+function surlignerInlines(inlines: TextViewInline[], couleur: Couleur): TextViewInline[] {
   const sortie: TextViewInline[] = [];
   for (const n of inlines) {
     if (n.type === "text") {
@@ -113,7 +136,7 @@ function surlignerInlines(inlines: TextViewInline[], couleur: string): TextViewI
       let i = 0;
       for (const [a, b] of occ) {
         if (a > i) sortie.push({ type: "text", text: n.text.slice(i, a) });
-        sortie.push({ type: "highlight", color: couleur, content: [{ type: "text", text: n.text.slice(a, b) }] });
+        sortie.push({ type: "highlight", color: couleur(), content: [{ type: "text", text: n.text.slice(a, b) }] });
         i = b;
       }
       if (i < n.text.length) sortie.push({ type: "text", text: n.text.slice(i) });
@@ -126,7 +149,7 @@ function surlignerInlines(inlines: TextViewInline[], couleur: string): TextViewI
   return sortie;
 }
 
-function surlignerNoeud(noeud: unknown, couleur: string): unknown {
+function surlignerNoeud(noeud: unknown, couleur: Couleur): unknown {
   if (Array.isArray(noeud)) {
     const inline = noeud.some((x) => typeof x === "object" && x !== null && (x as { type?: unknown }).type === "text");
     return inline ? surlignerInlines(noeud as TextViewInline[], couleur) : noeud.map((x) => surlignerNoeud(x, couleur));
@@ -141,9 +164,22 @@ function surlignerNoeud(noeud: unknown, couleur: string): unknown {
   return copie;
 }
 
-export function surlignerDocument(doc: TextViewDocument, couleur: string): TextViewDocument {
+type Couleur = () => string;
+
+export function surlignerDocument(doc: TextViewDocument, cle: string): TextViewDocument {
   if (!filtreActif()) return doc;
-  return surlignerNoeud(doc, couleur) as TextViewDocument;
+  let rang = 0;
+  return surlignerNoeud(doc, () => couleurOccurrence(cle, rang++)) as TextViewDocument;
+}
+
+// Même parcours que surlignerNoeud, pour que le rang des occurrences corresponde.
+export function compterDocument(noeud: unknown): number {
+  if (Array.isArray(noeud)) return noeud.reduce((s: number, x) => s + compterDocument(x), 0);
+  if (typeof noeud !== "object" || noeud === null) return 0;
+  const o = noeud as Record<string, unknown>;
+  if (o.type === "codeBlock") return 0;
+  if (o.type === "text" && typeof o.text === "string") return occurrences(o.text).length;
+  return Object.values(o).reduce((s: number, v) => s + compterDocument(v), 0);
 }
 
 export function texteDocument(noeud: unknown): string {

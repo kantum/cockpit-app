@@ -30,17 +30,7 @@ import {
   sourceDocs,
   viderCacheDocs,
 } from "./documents";
-import {
-  COULEUR_COURANT,
-  COULEUR_MATCH,
-  compter,
-  enregistrerRevelateur,
-  filtre,
-  surlignerDocument,
-  texteDocument,
-  uniteCourante,
-  unites,
-} from "./filtre";
+import { compterDocument, enregistrerRevelateur, filtre, surlignerDocument, unites } from "./filtre";
 import { analyserMarkdown, type SectionDoc, type TitreDoc } from "./markdown";
 
 const entrees = signal<EntreeDoc[] | null>(null);
@@ -223,10 +213,7 @@ function Apercu(props: DocsProps & { large: boolean }) {
                   class={s().ancre ? "pt-4" : undefined}
                 >
                   <TextView
-                    document={surlignerDocument(
-                      s().document,
-                      uniteCourante() === `${chemin()}#${s().ancre ?? "__intro"}` ? COULEUR_COURANT : COULEUR_MATCH,
-                    )}
+                    document={surlignerDocument(s().document, `${chemin()}#${s().ancre ?? "__intro"}`)}
                     selectable
                     codeBlockScrollbar={false}
                     tableScrollbar={false}
@@ -481,7 +468,7 @@ function Docs(props: DocsProps = {}) {
     unites.set(
       q.trim() && chemin
         ? sections
-            .map((s) => ({ cle: `${chemin}#${s.ancre ?? "__intro"}`, n: compter(texteDocument(s.document)) }))
+            .map((s) => ({ cle: `${chemin}#${s.ancre ?? "__intro"}`, n: compterDocument(s.document) }))
             .filter((u) => u.n > 0)
         : [],
     );

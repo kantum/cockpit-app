@@ -89,3 +89,31 @@ test("Cmd+F redonne le focus au champ", async () => {
   // La sélection du texte existant n'est pas reproduite par le moteur de test : on vérifie le focus.
   await app.waitUntil(() => app.value("label:Rechercher dans la page")?.endsWith("garage") === true);
 });
+
+test("Suivant avance d'une occurrence à la fois, même dans un seul bloc", async () => {
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": {
+        body: { ...ETAT, fiches: [fiche("ble-ble", "Blé et blé"), fiche("ble-noir", "Blé noir")] },
+      },
+      "GET https://cockpit.durot.co/api/notifications": { body: { serveur: "https://ntfy.sh", sujet: null } },
+    },
+  });
+  await app.waitFor("role:tab[À faire]");
+  await app.press("role:tab[Prospects]");
+  await app.keyboard.press("mod+f");
+  await app.type("label:Rechercher dans la page", "ble");
+  await app.waitUntil(() => app.texts().includes("1/3"));
+  await app.keyboard.press("ctrl+n");
+  await app.waitUntil(() => app.texts().includes("2/3"));
+  await app.keyboard.press("ctrl+n");
+  await app.waitUntil(() => app.texts().includes("3/3"));
+  await app.keyboard.press("ctrl+n");
+  await app.waitUntil(() => app.texts().includes("1/3"));
+  await app.keyboard.press("ctrl+p");
+  await app.waitUntil(() => app.texts().includes("3/3"));
+});
