@@ -20,7 +20,7 @@ export default function Surligne(props: { texte?: string | null; class?: string;
     <Text class={props.class}>
       {morceaux().map((m) =>
         m.m ? (
-          <Text class="rounded-sm text-black" style={{ backgroundColor: couleur() }}>
+          <Text class="rounded-[2px] text-black" style={{ backgroundColor: couleur() }}>
             {m.t}
           </Text>
         ) : (
