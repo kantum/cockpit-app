@@ -2,6 +2,8 @@ import {
   type AnimatedValue,
   computed,
   effect,
+  keymap,
+  lifecycle,
   openUrl,
   platform,
   Scroll,
@@ -18,6 +20,7 @@ import { NonConnecte } from "./api";
 import {
   type ArbreNoeud,
   chargerEntrees,
+  chargerTousDocs,
   construireArbre,
   type Doc,
   dossiersParents,
@@ -26,9 +29,12 @@ import {
   grouperParSection,
   lireDoc,
   resoudreLien,
+  sourceDocs,
   viderCacheDocs,
 } from "./documents";
+import LineInput from "./LineInput";
 import { analyserMarkdown, type SectionDoc, type TitreDoc } from "./markdown";
+import { searchDocs } from "./search";
 
 const entrees = signal<EntreeDoc[] | null>(null);
 const chargementListe = signal(false);
@@ -44,7 +50,46 @@ let arbreRef: TreeRef | undefined;
 let scrollCentral: ScrollRef | undefined;
 const refsSections = new Map<string, ViewRef>();
 
-const arbre = computed<ArbreNoeud[]>(() => construireArbre(entrees() ?? []));
+const rechercheOuverte = signal(false);
+const filtre = signal("");
+const contenus = signal<Doc[] | null>(null);
+let chargementContenus = false;
+
+export function ouvrirRechercheDocs() {
+  rechercheOuverte.set(true);
+}
+
+function fermerRecherche() {
+  rechercheOuverte.set(false);
+  filtre.set("");
+}
+
+const cheminsFiltres = computed<Set<string> | null>(() => {
+  const q = filtre().trim();
+  const docs = contenus();
+  if (!q || !docs) return null;
+  const trouves = searchDocs(docs, q, 100000).flatMap((r) => (r.target.kind === "doc" ? [r.target.path] : []));
+  return new Set(trouves);
+});
+const entreesVisibles = computed<EntreeDoc[]>(() => {
+  const liste = entrees() ?? [];
+  const retenus = cheminsFiltres();
+  return retenus ? liste.filter((e) => retenus.has(e.chemin)) : liste;
+});
+const arbre = computed<ArbreNoeud[]>(() => construireArbre(entreesVisibles()));
+const dossiersFiltres = computed<string[]>(() => {
+  const ids: string[] = [];
+  const parcourir = (noeuds: ArbreNoeud[]) => {
+    for (const n of noeuds) {
+      if (n.children) {
+        ids.push(n.id);
+        parcourir(n.children);
+      }
+    }
+  };
+  parcourir(arbre());
+  return ids;
+});
 const chemins = computed<Set<string>>(() => new Set((entrees() ?? []).map((e) => e.chemin)));
 const analyse = computed(() => {
   const d = doc();
@@ -122,6 +167,7 @@ function fermerDocument() {
 
 export async function rafraichirDocs() {
   viderCacheDocs();
+  contenus.set(null);
   await chargerListe(true);
   const chemin = ouvert();
   if (chemin) await chargerDocument(chemin, true);
@@ -263,11 +309,11 @@ function Apercu(props: DocsProps & { large: boolean }) {
 }
 
 function Liste() {
-  const groupes = (): GroupeDocs[] => grouperParSection(entrees() ?? []);
+  const groupes = (): GroupeDocs[] => grouperParSection(entreesVisibles());
   const total = () => entrees()?.length ?? 0;
   return (
     <View class="gap-2">
-      <Text class="text-xs text-muted-foreground">{`${total()} documents`}</Text>
+      <Text class="text-xs text-muted-foreground">{`${filtre().trim() && cheminsFiltres() ? `${entreesVisibles().length} sur ` : ""}${total()} documents`}</Text>
       {chargementListe() && entrees() === null ? (
         <Text class="py-4 text-sm text-muted-foreground">Chargement des documents…</Text>
       ) : null}
@@ -328,7 +374,7 @@ function Fichiers() {
             if (chemin) r.revealItem(chemin);
           }}
           items={arbre()}
-          expanded={dossiersOuverts()}
+          expanded={filtre().trim() && cheminsFiltres() ? dossiersFiltres() : dossiersOuverts()}
           selected={ouvert()}
           onExpandedChange={({ expanded }) => dossiersOuverts.set(expanded)}
           onSelectedChange={({ selected }) => {
@@ -390,6 +436,48 @@ function Sommaire() {
   );
 }
 
+function Barre() {
+  const nombre = () =>
+    cheminsFiltres() ? `${entreesVisibles().length} résultat${entreesVisibles().length > 1 ? "s" : ""}` : "";
+  return (
+    <View class="flex-row items-center justify-between gap-3 border-b border-border/60 px-4 py-2">
+      <If when={sourceDocs()}>
+        {(source) => (
+          <View
+            class={`rounded-full px-2.5 py-1 ${source() === "local" ? "bg-green-600/15" : "bg-muted"}`}
+            accessibilityLabel={source() === "local" ? "Source : fichiers locaux" : "Source : service"}
+          >
+            <Text class={`text-xs font-medium ${source() === "local" ? "text-green-700" : "text-muted-foreground"}`}>
+              {source() === "local"
+                ? "Fichiers locaux · ~/git/agence (non poussés inclus)"
+                : "Service du cockpit · version poussée sur GitHub"}
+            </Text>
+          </View>
+        )}
+      </If>
+      <View class="flex-1" />
+      <If when={rechercheOuverte()} else={<SmallButton label="Rechercher" onPress={ouvrirRechercheDocs} />}>
+        {() => (
+          <View class="w-80 flex-row items-center gap-2">
+            <View class="flex-1">
+              <LineInput
+                value={filtre()}
+                onChange={(v) => filtre.set(v)}
+                placeholder="Rechercher dans les docs…"
+                autoFocus
+                accessibilityLabel="Rechercher dans les docs"
+                class="rounded-(--radius) border border-border px-3 py-1.5 text-sm text-foreground"
+              />
+            </View>
+            <Text class="text-xs text-muted-foreground">{nombre()}</Text>
+            <SmallButton label="Fermer" onPress={fermerRecherche} />
+          </View>
+        )}
+      </If>
+    </View>
+  );
+}
+
 function Bureau(props: DocsProps) {
   return (
     <View class="flex-1 flex-row">
@@ -436,6 +524,27 @@ function Compact(props: DocsProps) {
 
 function Docs(props: DocsProps = {}) {
   effect(() => {
+    if (!rechercheOuverte()) return;
+    return keymap.bind("escape", fermerRecherche, { when: "always", overFocused: true });
+  });
+  effect(() => {
+    if (!filtre().trim() || contenus() !== null || chargementContenus) return;
+    chargementContenus = true;
+    chargerTousDocs()
+      .then((docs) => contenus.set(docs))
+      .catch(() => {})
+      .finally(() => {
+        chargementContenus = false;
+      });
+  });
+  let etaitActive = true;
+  effect(() => {
+    const active = lifecycle() === "active";
+    // Un fichier créé pendant que l'app était en arrière-plan doit apparaître au retour.
+    if (active && !etaitActive) Promise.resolve().then(rafraichirDocs);
+    etaitActive = active;
+  });
+  effect(() => {
     if (entrees() === null && !chargementListe() && !erreurListe()) chargerListe();
   });
   effect(() => {
@@ -461,7 +570,12 @@ function Docs(props: DocsProps = {}) {
       return true;
     });
   }
-  return large() ? <Bureau {...props} /> : <Compact {...props} />;
+  return (
+    <View class="flex-1">
+      <Barre />
+      {large() ? <Bureau {...props} /> : <Compact {...props} />}
+    </View>
+  );
 }
 
 export default Docs;

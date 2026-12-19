@@ -1,5 +1,5 @@
 import fs from "fs/promises";
-import { platform } from "nsh";
+import { platform, signal } from "nsh";
 import os from "os";
 import { join } from "path";
 import { appel } from "./api";
@@ -26,18 +26,36 @@ const PRESENTATION = [
 const PREFIXES = ["docs/", "crm/", "decisions/", "journal/", "finance/"];
 const SEGMENT = /^[A-Za-z0-9._-]+$/;
 
-export function estCheminDoc(chemin: string): boolean {
-  if (typeof chemin !== "string" || !chemin || chemin.length > 400) return false;
-  if (chemin.startsWith("/") || chemin.includes("\\") || chemin.includes("//")) return false;
-  if (/[?%#]/.test(chemin) || [...chemin].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return false;
+function segmentsSurs(chemin: string): string[] | null {
+  if (typeof chemin !== "string" || !chemin || chemin.length > 400) return null;
+  if (chemin.startsWith("/") || chemin.includes("\\") || chemin.includes("//")) return null;
+  if (/[?%#]/.test(chemin) || [...chemin].some((c) => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7f)) return null;
   const segments = chemin.split("/");
-  if (segments.some((s) => !s || s === "." || s === ".." || !SEGMENT.test(s))) return false;
-  if (segments.some((s) => s.startsWith("."))) return false;
+  if (segments.some((s) => !s || s === "." || s === ".." || !SEGMENT.test(s))) return null;
+  if (segments.some((s) => s.startsWith("."))) return null;
   const base = segments[segments.length - 1];
-  if (!base.endsWith(".md") || base.length <= 3) return false;
+  if (!base.endsWith(".md") || base.length <= 3) return null;
+  return segments;
+}
+
+export function estCheminDoc(chemin: string): boolean {
+  if (!segmentsSurs(chemin)) return false;
   if (PRESENTATION.some((p) => p.chemin === chemin)) return true;
   return PREFIXES.some((p) => chemin.startsWith(p) && chemin.length > p.length + 3);
 }
+
+// Le dépôt local contient des Markdown que le service ne sert pas (NOTES.md,
+// consignes/, workflows/…) : sur le poste, on les montre aussi.
+const PREFIXES_LOCAUX = [...PREFIXES, "consignes/", "workflows/"];
+
+export function estCheminLocal(chemin: string): boolean {
+  const segments = segmentsSurs(chemin);
+  if (!segments) return false;
+  if (segments.length === 1) return true;
+  return PREFIXES_LOCAUX.some((p) => chemin.startsWith(p) && chemin.length > p.length + 3);
+}
+
+export const sourceDocs = signal<"local" | "service" | null>(null);
 
 export function nomDoc(chemin: string): string {
   const racine = PRESENTATION.find((p) => p.chemin === chemin);
@@ -187,12 +205,11 @@ async function racineLocale(): Promise<string | null> {
 
 async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
   const chemins: string[] = [];
-  for (const p of PRESENTATION) {
-    try {
-      const s = await fs.stat(join(racine, p.chemin));
-      if (s.isFile()) chemins.push(p.chemin);
-    } catch {}
-  }
+  try {
+    for (const e of await fs.readdir(racine, { withFileTypes: true })) {
+      if (!e.isDirectory() && estCheminLocal(e.name)) chemins.push(e.name);
+    }
+  } catch {}
   const parcourir = async (rel: string) => {
     let liste: Array<{ name: string; isDirectory(): boolean }>;
     try {
@@ -205,12 +222,12 @@ async function entreesLocales(racine: string): Promise<EntreeDoc[] | null> {
       if (e.isDirectory()) {
         if (e.name === "node_modules" || e.name.startsWith(".")) continue;
         await parcourir(chemin);
-      } else if (estCheminDoc(chemin)) {
+      } else if (estCheminLocal(chemin)) {
         chemins.push(chemin);
       }
     }
   };
-  for (const prefixe of PREFIXES) await parcourir(prefixe.replace(/\/$/, ""));
+  for (const prefixe of PREFIXES_LOCAUX) await parcourir(prefixe.replace(/\/$/, ""));
   const uniques = [...new Set(chemins)].sort(comparerDocs);
   if (!uniques.length) return null;
   return uniques.map((chemin) => ({ chemin, titre: nomDoc(chemin), section: sectionDe(chemin) }));
@@ -234,6 +251,7 @@ export async function chargerEntrees(force = false): Promise<EntreeDoc[]> {
       const locales = await entreesLocales(racine);
       if (locales) {
         cacheEntrees = locales;
+        sourceDocs.set("local");
         return locales;
       }
     } catch {
@@ -255,12 +273,13 @@ export async function chargerEntrees(force = false): Promise<EntreeDoc[]> {
     }),
   );
   liste.sort((a, b) => comparerDocs(a.chemin, b.chemin));
+  sourceDocs.set("service");
   cacheEntrees = liste;
   return liste;
 }
 
 export async function lireDoc(chemin: string, force = false): Promise<Doc> {
-  if (!estCheminDoc(chemin)) throw new Error("chemin invalide");
+  if (!estCheminLocal(chemin)) throw new Error("chemin invalide");
   if (!force) {
     const cache = cacheDocs.get(chemin);
     if (cache) return cache;

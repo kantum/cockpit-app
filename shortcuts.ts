@@ -53,6 +53,13 @@ export const SHORTCUTS = [
     keywords: ["recherche", "search", "trouver", "palette", "cmd+k", "ctrl+k", "k"],
   },
   {
+    id: "find",
+    group: "Général",
+    label: "Rechercher dans les docs",
+    keys: "mod+f",
+    keywords: ["filtrer", "find", "docs", "page", "cmd+f", "ctrl+f", "f"],
+  },
+  {
     id: "help",
     group: "Général",
     label: "Afficher les raccourcis",
@@ -62,7 +69,7 @@ export const SHORTCUTS = [
 ] as const satisfies readonly ShortcutDefinition[];
 
 export type ShortcutId = (typeof SHORTCUTS)[number]["id"];
-export type TabId = Exclude<ShortcutId, "refresh" | "search" | "help">;
+export type TabId = Exclude<ShortcutId, "refresh" | "search" | "find" | "help">;
 export type Shortcut = (typeof SHORTCUTS)[number];
 
 const normalize = (text: string) =>

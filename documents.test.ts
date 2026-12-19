@@ -4,6 +4,7 @@ import {
   dossiersParents,
   type EntreeDoc,
   estCheminDoc,
+  estCheminLocal,
   grouperParSection,
   nomDoc,
   resoudreLien,
@@ -299,5 +300,21 @@ describe("resoudreLien", () => {
       type: "doc",
       chemin: "docs/a.b.md",
     });
+  });
+});
+
+describe("estCheminLocal", () => {
+  test("accepte en local les Markdown de la racine, consignes/ et workflows/", () => {
+    expect(estCheminLocal("NOTES.md")).toBe(true);
+    expect(estCheminLocal("consignes/README.md")).toBe(true);
+    expect(estCheminLocal("workflows/nuit-prospection.md")).toBe(true);
+    expect(estCheminLocal("docs/guide.md")).toBe(true);
+  });
+
+  test("garde les refus de sécurité", () => {
+    expect(estCheminLocal("../NOTES.md")).toBe(false);
+    expect(estCheminLocal(".claude/x.md")).toBe(false);
+    expect(estCheminLocal("autre/guide.md")).toBe(false);
+    expect(estCheminLocal("NOTES.txt")).toBe(false);
   });
 });

@@ -17,7 +17,7 @@ import {
 } from "nsh";
 import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Scrollbar, Tab, Tabs } from "nsh/base";
 import { appel, chargerJeton, enregistrerJeton, estWeb, jeton, NonConnecte, oublierJeton, pret, SERVICE } from "./api";
-import Docs, { ouvrirDocument, rafraichirDocs } from "./Docs";
+import Docs, { ouvrirDocument, ouvrirRechercheDocs, rafraichirDocs } from "./Docs";
 import { chargerTousDocs, type Doc, viderCacheDocs } from "./documents";
 import LineInput from "./LineInput";
 import { demarrerMajs, majPrete, redemarrer, verifierMaj } from "./majs";
@@ -867,6 +867,13 @@ function Principal() {
     if (id === "search") {
       if (searchOpen()) searchOpen.set(false);
       else openSearch();
+      return;
+    }
+    if (id === "find") {
+      searchOpen.set(false);
+      helpOpen.set(false);
+      onglet.set("docs");
+      ouvrirRechercheDocs();
       return;
     }
     if (id === "help") {
