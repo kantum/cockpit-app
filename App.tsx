@@ -1122,6 +1122,7 @@ function Principal() {
                   onChange={(v) => filtre.set(v)}
                   placeholder="Rechercher dans la page…"
                   focusKey={demandeFocus()}
+                  keys={{ "ctrl+n": () => aller(1), "ctrl+p": () => aller(-1) }}
                   autoFocus
                   accessibilityLabel="Rechercher dans la page"
                   class="rounded-(--radius) px-2 py-1 text-sm text-foreground"

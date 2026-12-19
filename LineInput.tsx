@@ -1,4 +1,4 @@
-import { effect, signal } from "nsh";
+import { effect, keymap, signal } from "nsh";
 import { Input } from "nsh/base";
 import { bindLineEditing, clampLine, type LineState } from "./line-edit";
 
@@ -12,6 +12,8 @@ export type LineInputProps = {
   autoCorrect?: boolean;
   autoCapitalize?: "none" | "sentences" | "words" | "characters";
   focusKey?: number;
+  // Touches propres au champ, prises avant l'éditeur natif tant qu'il a le focus.
+  keys?: Record<string, () => void>;
 };
 
 const HISTORY_LIMIT = 100;
@@ -74,7 +76,15 @@ export default function LineInput(props: LineInputProps) {
   });
   effect(() => {
     if (!focused()) return;
-    return bindLineEditing({ getState, setState, undo });
+    const offEdition = bindLineEditing({ getState, setState, undo });
+    // macOS garde Ctrl+N (moveDown:) dans son champ natif : forFocus le prend avant lui.
+    const offTouches = props.keys
+      ? keymap.bind(props.keys, { when: "always", overFocused: true, forFocus: true, repeat: true })
+      : undefined;
+    return () => {
+      offEdition();
+      offTouches?.();
+    };
   });
 
   return (
