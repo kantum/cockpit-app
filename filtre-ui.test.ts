@@ -70,13 +70,13 @@ test("taper lettre par lettre garde toutes les lettres", async () => {
   await app.waitUntil(() => app.texts().includes("1/2"));
 });
 
-test("Ctrl+N et Ctrl+P passent à l'occurrence suivante et précédente", async () => {
+test("Ctrl+Entrée et Ctrl+Maj+Entrée passent à l'occurrence suivante et précédente", async () => {
   const app = await ouvrirProspects();
   await app.type("label:Rechercher dans la page", "ble");
   await app.waitUntil(() => app.texts().includes("1/2"));
-  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+enter");
   await app.waitUntil(() => app.texts().includes("2/2"));
-  await app.keyboard.press("ctrl+p");
+  await app.keyboard.press("ctrl+shift+enter");
   await app.waitUntil(() => app.texts().includes("1/2"));
 });
 
@@ -108,12 +108,12 @@ test("Suivant avance d'une occurrence à la fois, même dans un seul bloc", asyn
   await app.keyboard.press("mod+f");
   await app.type("label:Rechercher dans la page", "ble");
   await app.waitUntil(() => app.texts().includes("1/3"));
-  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+enter");
   await app.waitUntil(() => app.texts().includes("2/3"));
-  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+enter");
   await app.waitUntil(() => app.texts().includes("3/3"));
-  await app.keyboard.press("ctrl+n");
+  await app.keyboard.press("ctrl+enter");
   await app.waitUntil(() => app.texts().includes("1/3"));
-  await app.keyboard.press("ctrl+p");
+  await app.keyboard.press("ctrl+shift+enter");
   await app.waitUntil(() => app.texts().includes("3/3"));
 });
