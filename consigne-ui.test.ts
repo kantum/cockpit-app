@@ -83,6 +83,34 @@ test("on peut répondre en texte libre sur un appel, la consigne part vers l'API
   expect(JSON.parse(appel?.body ?? "{}")).toEqual({ resultat: "email", email: "contact@plomberie.fr" });
 });
 
+test("j et k passent d'une carte à l'autre", async () => {
+  const etat = {
+    ...ETAT,
+    aFaire: {
+      ...ETAT.aFaire,
+      appels: [
+        { ...ETAT.aFaire.appels[0], slug: "un", nom: "Un" },
+        { ...ETAT.aFaire.appels[0], slug: "deux", nom: "Deux" },
+      ],
+    },
+  };
+  const app = await open("./App.tsx", {
+    platform: "macos",
+    width: 900,
+    height: 700,
+    storage: { "jeton-access": "jeton-test" },
+    network: {
+      "GET https://cockpit.durot.co/api/etat": { body: etat },
+      "GET https://cockpit.durot.co/api/notifications": { body: { serveur: "https://ntfy.sh", sujet: null } },
+    },
+  });
+  await app.waitFor("text:Deux");
+  await app.keyboard.press("j");
+  await app.keyboard.press("j");
+  await app.keyboard.press("k");
+  expect(app.texts()).toContain("Un");
+});
+
 test("une tâche déjà répondue passe après les autres et masque son champ", async () => {
   const etat = {
     ...ETAT,

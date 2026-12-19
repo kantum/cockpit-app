@@ -12,6 +12,7 @@ import {
   Text,
   UrlScheme,
   View,
+  type ViewRef,
   WebView,
 } from "nsh";
 import { AlertDialog, Button, Command, type CommandRef, Dialog, Input, Scrollbar, Tab, Tabs } from "nsh/base";
@@ -138,8 +139,29 @@ function Bouton(props: { label: string; onPress: () => void; ton?: "principal" |
   );
 }
 
-function Carte(props: { children: JSX.Element }) {
-  return <View class="gap-2 rounded-xl border border-border bg-card p-3">{props.children}</View>;
+const carteActive = signal<string | null>(null);
+const refsCartes = new Map<string, ViewRef>();
+
+function Carte(props: { children: JSX.Element; cle?: string }) {
+  const active = () => !!props.cle && carteActive() === props.cle;
+  return (
+    <View
+      ref={(r) => {
+        if (props.cle) refsCartes.set(props.cle, r);
+      }}
+      onPress={props.cle ? () => carteActive.set(props.cle ?? null) : undefined}
+      class={`gap-2 rounded-xl border bg-card p-3 ${active() ? "border-blue-600" : "border-border"}`}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+export function carteVoisine(cles: readonly string[], courante: string | null, delta: 1 | -1): string | null {
+  if (!cles.length) return null;
+  const i = courante ? cles.indexOf(courante) : -1;
+  if (i < 0) return cles[delta > 0 ? 0 : cles.length - 1];
+  return cles[Math.min(cles.length - 1, Math.max(0, i + delta))];
 }
 
 function Titre(props: { texte: string; nombre?: number }) {
@@ -410,7 +432,7 @@ function Appel(props: { a: AppelProspect }) {
     onPress: (texte) => noter(r.id, texte),
   }));
   return (
-    <Carte>
+    <Carte cle={`appel:${props.a.slug}`}>
       <Text class="font-semibold text-foreground">{props.a.nom}</Text>
       <Discret texte={[props.a.metier, props.a.ville, props.a.telephone].filter(Boolean).join(" · ")} />
       <Fiche slug={props.a.slug} apercu={props.a.motif || props.a.notes} />
@@ -428,6 +450,28 @@ function Appel(props: { a: AppelProspect }) {
 
 function AFaire() {
   const f = () => etat()?.aFaire;
+  const cles = () => [
+    ...parPriorite(f()?.appels ?? []).map((a) => `appel:${a.slug}`),
+    ...parPriorite(f()?.emailsAValider ?? []).map((e) => `email:${e.fichier}`),
+    ...parPriorite(f()?.reponses ?? []).map((r) => `reponse:${r.fichier}`),
+    ...parPriorite(f()?.demandes ?? []).map((d) => `demande:${d.fichier}`),
+    ...parPriorite(f()?.actionsDues ?? []).map((p) => `relance:${p.slug}`),
+  ];
+  const aller = (delta: 1 | -1) => {
+    const cle = carteVoisine(cles(), carteActive(), delta);
+    if (!cle) return;
+    carteActive.set(cle);
+    refsCartes.get(cle)?.reveal({ vertical: "center", animated: true });
+  };
+  effect(() => {
+    const opts = { when: "notEditing" as const, repeat: true };
+    const offJ = keymap.bind("j", () => aller(1), opts);
+    const offK = keymap.bind("k", () => aller(-1), opts);
+    return () => {
+      offJ();
+      offK();
+    };
+  });
   return (
     <View class="gap-2">
       <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f()?.appels ?? []).length} />
@@ -438,7 +482,7 @@ function AFaire() {
       <Titre texte="Emails à valider" nombre={(f()?.emailsAValider ?? []).length} />
       <Each of={parPriorite(f()?.emailsAValider ?? [])} key={(e) => e.fichier}>
         {(e) => (
-          <Carte>
+          <Carte cle={`email:${e().fichier}`}>
             <Text class="font-semibold text-foreground">{e().objet ?? e().fichier}</Text>
             <Discret texte={`À : ${e().a ?? e().email ?? e().prospect ?? "?"}`} />
             <Apercu texte={e().corps} />
@@ -469,7 +513,7 @@ function AFaire() {
       <Titre texte="Réponses reçues" nombre={(f()?.reponses ?? []).length} />
       <Each of={parPriorite(f()?.reponses ?? [])} key={(r) => r.fichier}>
         {(r) => (
-          <Carte>
+          <Carte cle={`reponse:${r().fichier}`}>
             <Text class="font-semibold text-foreground">{r().objet ?? r().fichier}</Text>
             <Discret texte={[r().de, r().type, r().prospect].filter(Boolean).join(" · ")} />
             <Apercu texte={r().texte} />
@@ -492,7 +536,7 @@ function AFaire() {
       <Titre texte="Demandes des agents" nombre={(f()?.demandes ?? []).length} />
       <Each of={parPriorite(f()?.demandes ?? [])} key={(d) => d.fichier}>
         {(d) => (
-          <Carte>
+          <Carte cle={`demande:${d().fichier}`}>
             <Text class="font-semibold text-foreground">{d().titre}</Text>
             <Apercu texte={d().texte} />
             <Reponse
@@ -522,7 +566,7 @@ function AFaire() {
       <Titre texte="Relances dues" nombre={(f()?.actionsDues ?? []).length} />
       <Each of={parPriorite(f()?.actionsDues ?? [])} key={(p) => p.slug}>
         {(p) => (
-          <Carte>
+          <Carte cle={`relance:${p().slug}`}>
             <Text class="font-semibold text-foreground">{p().nom}</Text>
             <Discret texte={[p().statut, p().ville, p().prochaine_action].filter(Boolean).join(" · ")} />
             <Fiche slug={p().slug} apercu={p().motif} />
