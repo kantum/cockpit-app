@@ -64,7 +64,13 @@ export default function LineInput(props: LineInputProps) {
     if (props.focusKey === undefined) return;
     input?.focus();
     // lastValue, pas props.value : lire props.value ici relancerait l'effet (et la sélection) à chaque frappe.
-    input?.setSelection(0, lastValue.length);
+    const fin = lastValue.length;
+    input?.setSelection(0, fin);
+    // Le focus arrive après coup sur certaines plateformes : on resélectionne une fois qu'il est pris.
+    Promise.resolve().then(() => {
+      input?.setSelection(0, fin);
+      selection.set({ start: 0, end: fin });
+    });
   });
   effect(() => {
     if (!focused()) return;
