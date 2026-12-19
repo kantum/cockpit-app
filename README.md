@@ -81,6 +81,15 @@ raccourcis d'édition Emacs/readline : `Ctrl+A`/`E`/`B`/`F`, `Ctrl+U`/`K`/`W`,
 `Ctrl+Y`, `Ctrl+D`, `Ctrl+/` (annuler), et `Alt+B`/`F`/`D`/`W`/`Backspace`.
 `Échap` ou `Ctrl+C` ferme la palette.
 
+`Cmd+F` (`Ctrl+F` ailleurs) cherche dans la page, sur tous les onglets, comme
+un navigateur : un champ flottant en haut à droite surligne les occurrences
+(la courante en orange) avec un compteur `n/total`. Suivant : `Entrée`,
+`Ctrl+Entrée`, `Ctrl+M`, `Cmd+G` ; précédent : avec `Maj`. `Cmd+F` redonne le
+focus au champ, `Échap` le ferme. `Cmd+{` et `Cmd+}` changent d'onglet. Dans
+Docs, un indice « ● local » ou « ● service » dit d'où viennent les fichiers ;
+en local, les Markdown de la racine, de `consignes/` et de `workflows/` sont
+aussi listés.
+
 ## Notifications
 
 Les workflows publient sur un sujet ntfy privé (secret GitHub `NTFY_SUJET`,
