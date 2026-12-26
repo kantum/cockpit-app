@@ -50,7 +50,7 @@ import {
 import { bindShortcuts, filterShortcuts, SHORTCUTS, type ShortcutId, shortcutItems, stepShortcut } from "./shortcuts";
 import Surligne from "./surligne";
 import type {
-  AppelProspect,
+  CarteAValider,
   Consigne as ConsigneItem,
   Etape,
   Etat,
@@ -386,6 +386,7 @@ function Reponse(props: {
   consigne?: ConsigneItem | null;
   placeholder: string;
   actions?: ActionReponse[];
+  envoi?: string;
 }) {
   const texte = signal("");
   const envoyer = async () => {
@@ -414,7 +415,7 @@ function Reponse(props: {
         class="h-20 rounded-(--radius) border border-border px-3 py-2 text-sm text-foreground"
       />
       <View class="flex-row flex-wrap gap-2">
-        <Bouton label="Envoyer à l'agent" onPress={envoyer} />
+        <Bouton label={props.envoi ?? "Envoyer à l'agent"} onPress={envoyer} />
       </View>
       {derniere()?.statut === "traitée" ? (
         <Text class="text-xs text-muted-foreground">
@@ -440,17 +441,15 @@ function Reponse(props: {
   );
 }
 
-const RESULTATS_APPEL: { id: string; label: string; ton?: "danger" | "neutre" }[] = [
-  { id: "email", label: "Email obtenu", ton: "neutre" },
-  { id: "whatsapp", label: "Démo envoyée (WhatsApp)", ton: "neutre" },
+const RETOURS: { id: string; label: string; ton?: "danger" | "neutre" }[] = [
   { id: "interesse", label: "Intéressé", ton: "neutre" },
-  { id: "rappeler", label: "À rappeler", ton: "neutre" },
-  { id: "messagerie", label: "Messagerie", ton: "neutre" },
   { id: "pas-interesse", label: "Pas intéressé", ton: "neutre" },
   { id: "stop", label: "Ne plus contacter", ton: "danger" },
 ];
 
-const ligneAppel = (a: AppelProspect) => [a.metier, a.ville, a.telephone].filter(Boolean).join(" · ");
+const ligneCarte = (c: CarteAValider) => [c.metier, c.ville].filter(Boolean).join(" · ");
+const ligneDestinataire = (c: CarteAValider) =>
+  c.mode === "email" ? `Email à ${c.destinataire}` : `WhatsApp ou SMS au ${c.destinataire}`;
 const ligneReponse = (r: { de?: string | null; type?: string | null; prospect?: string | null }) =>
   [r.de, r.type, r.prospect].filter(Boolean).join(" · ");
 const ligneRelance = (p: ResumeFiche) => [p.statut, p.ville, p.prochaine_action].filter(Boolean).join(" · ");
@@ -458,35 +457,99 @@ const ligneFiche = (p: ResumeFiche) =>
   [p.statut, p.metier, p.ville, p.score != null ? `score ${p.score}` : null, p.canal].filter(Boolean).join(" · ");
 const extraitFiche = (t?: string | null) => extrait(t, 240);
 
-function Appel(props: { a: AppelProspect }) {
-  const noter = async (resultat: string, texte: string) => {
-    const corps: { resultat: string; email?: string; note?: string } = { resultat };
-    if (resultat === "email") corps.email = texte;
-    else if (texte) corps.note = texte;
-    await agir(`/api/appels/${props.a.slug}`, corps);
+// L'app ne peut pas savoir si le message est parti : le dirigeant le confirme.
+async function envoyerMessage(c: CarteAValider, canal: "whatsapp" | "sms") {
+  const texte = encodeURIComponent(c.message);
+  const url =
+    canal === "whatsapp" ? `https://wa.me/${c.mobile?.slice(1)}?text=${texte}` : `sms:${c.mobile}?body=${texte}`;
+  try {
+    await openUrl(url);
+  } catch (e) {
+    erreur.set(String((e as Error)?.message ?? e));
+    return;
+  }
+  if (await confirmer("Message parti ?", "Confirme seulement s'il est envoyé. Sinon annule : rien ne change."))
+    await agir(`/api/messages/${c.fichier}`, { canal, expire: c.expire });
+}
+
+function AValider(props: { c: CarteAValider }) {
+  const c = () => props.c;
+  const cle = () => `valider:${c().slug}`;
+  const actions = (): ActionReponse[] => {
+    const envoi: ActionReponse[] =
+      c().mode === "email"
+        ? [
+            {
+              label: "Valider et envoyer",
+              onPress: async () =>
+                (await confirmer(`Envoyer à ${c().nom} ?`, "L'email part au prochain envoi (matin ouvré).")) &&
+                agir(`/api/emails/${c().fichier}`, { decision: "valider" }),
+            },
+          ]
+        : [
+            { label: "Envoyer par WhatsApp", onPress: () => envoyerMessage(c(), "whatsapp") },
+            { label: "Envoyer par SMS", onPress: () => envoyerMessage(c(), "sms") },
+          ];
+    return [
+      ...envoi,
+      {
+        label: "Écarter",
+        ton: "danger",
+        onPress: async () =>
+          (await confirmer(`Écarter ${c().nom} ?`, "Aucun message ne lui sera envoyé.")) &&
+          agir(`/api/prospects/${c().slug}/ecarter`, { fichier: c().fichier }),
+      },
+    ];
   };
-  const actions: ActionReponse[] = RESULTATS_APPEL.map((r) => ({
-    label: r.label,
-    ton: r.ton,
-    onPress: (texte) => noter(r.id, texte),
-  }));
   return (
-    <Carte cle={`appel:${props.a.slug}`}>
-      <Gras texte={props.a.nom} cle={`appel:${props.a.slug}`} />
-      <Discret texte={ligneAppel(props.a)} cle={`appel:${props.a.slug}`} decalage={compter(props.a.nom)} />
-      <Fiche
-        slug={props.a.slug}
-        apercu={props.a.motif || props.a.notes}
-        cle={`appel:${props.a.slug}`}
-        decalage={compter(props.a.nom, ligneAppel(props.a))}
-      />
-      <Parcours p={props.a} />
-      <Liens liens={props.a.liens} />
+    <Carte cle={cle()}>
+      <Gras texte={c().nom} cle={cle()} />
+      <Discret texte={ligneCarte(c())} cle={cle()} decalage={compter(c().nom)} />
+      <View class="flex-row flex-wrap gap-2">
+        <Bouton label="Ouvrir la démo" ton="neutre" onPress={() => ouvrir(c().demo_url)} />
+      </View>
+      <View class="gap-1 rounded-xl bg-muted/50 p-3">
+        <Discret texte={ligneDestinataire(c())} cle={cle()} decalage={compter(c().nom, ligneCarte(c()))} />
+        {c().objet ? <Text class="text-sm font-semibold text-foreground">{c().objet}</Text> : null}
+        <Surligne
+          texte={c().message}
+          cle={cle()}
+          decalage={compter(c().nom, ligneCarte(c()), ligneDestinataire(c()))}
+          class="text-sm text-foreground"
+        />
+      </View>
       <Reponse
-        cible={`appel:${props.a.slug}`}
-        consigne={props.a.consigne}
-        placeholder="Écris ce qui s'est passé, l'email obtenu, ou quand rappeler…"
-        actions={actions}
+        cible={`email:${c().fichier}`}
+        consigne={c().consigne}
+        placeholder="À corriger dans le message ou le site…"
+        envoi="Demander la correction"
+        actions={actions()}
+      />
+    </Carte>
+  );
+}
+
+function EnAttente(props: { p: ResumeFiche }) {
+  const p = () => props.p;
+  const cle = () => `attente:${p().slug}`;
+  const noter = async (resultat: string, note: string, label: string) =>
+    (await confirmer(`${p().nom} : ${label} ?`)) &&
+    agir(`/api/appels/${p().slug}`, note ? { resultat, note } : { resultat });
+  return (
+    <Carte cle={cle()}>
+      <Gras texte={p().nom} cle={cle()} />
+      <Discret texte={ligneRelance(p())} cle={cle()} decalage={compter(p().nom)} />
+      <Parcours p={p()} />
+      <Liens liens={p().liens} />
+      <Reponse
+        cible={`relance:${p().slug}`}
+        consigne={p().consigne}
+        placeholder="Ce qu'il a répondu, ou ce qu'il faut faire…"
+        actions={RETOURS.map((r) => ({
+          label: r.label,
+          ton: r.ton,
+          onPress: (note) => noter(r.id, note, r.label),
+        }))}
       />
     </Carte>
   );
@@ -494,26 +557,39 @@ function Appel(props: { a: AppelProspect }) {
 
 function AFaire() {
   const f = () => etat()?.aFaire;
+  const aValider = () => parPriorite(f()?.aValider ?? []);
+  const enAttente = () => parPriorite(f()?.enAttente ?? []);
+  const enPreparation = () => f()?.enPreparation ?? [];
+  // Les premiers contacts sont dans « À valider » : restent les réponses et relances par email.
+  const emails = () => {
+    const enCarte = new Set(aValider().map((c) => c.fichier));
+    return parPriorite((f()?.emailsAValider ?? []).filter((e) => !enCarte.has(e.fichier)));
+  };
+  const relances = () => {
+    const attente = new Set(enAttente().map((p) => p.slug));
+    return parPriorite((f()?.actionsDues ?? []).filter((p) => !attente.has(p.slug)));
+  };
   effect(() => {
     if (!filtre().trim()) return unites.set([]);
     const a = f();
     if (!a) return unites.set([]);
     unites.set(
       [
-        ...parPriorite(a.appels).map((x) => ({
-          cle: `appel:${x.slug}`,
-          n: compter(x.nom, ligneAppel(x), extraitFiche(x.motif || x.notes)),
-        })),
-        ...parPriorite(a.emailsAValider).map((x) => ({
-          cle: `email:${x.fichier}`,
-          n: compter(x.objet ?? x.fichier, `À : ${x.a ?? x.email ?? x.prospect ?? "?"}`, x.corps),
+        ...aValider().map((x) => ({
+          cle: `valider:${x.slug}`,
+          n: compter(x.nom, ligneCarte(x), ligneDestinataire(x), x.message),
         })),
         ...parPriorite(a.reponses).map((x) => ({
           cle: `reponse:${x.fichier}`,
           n: compter(x.objet ?? x.fichier, ligneReponse(x), x.texte),
         })),
+        ...enAttente().map((x) => ({ cle: `attente:${x.slug}`, n: compter(x.nom, ligneRelance(x)) })),
+        ...emails().map((x) => ({
+          cle: `email:${x.fichier}`,
+          n: compter(x.objet ?? x.fichier, `À : ${x.a ?? x.email ?? x.prospect ?? "?"}`, x.corps),
+        })),
         ...parPriorite(a.demandes).map((x) => ({ cle: `demande:${x.fichier}`, n: compter(x.titre, x.texte) })),
-        ...parPriorite(a.actionsDues).map((x) => ({
+        ...relances().map((x) => ({
           cle: `relance:${x.slug}`,
           n: compter(x.nom, ligneRelance(x), extraitFiche(x.motif)),
         })),
@@ -521,11 +597,12 @@ function AFaire() {
     );
   });
   const cles = () => [
-    ...parPriorite(f()?.appels ?? []).map((a) => `appel:${a.slug}`),
-    ...parPriorite(f()?.emailsAValider ?? []).map((e) => `email:${e.fichier}`),
+    ...aValider().map((c) => `valider:${c.slug}`),
     ...parPriorite(f()?.reponses ?? []).map((r) => `reponse:${r.fichier}`),
+    ...enAttente().map((p) => `attente:${p.slug}`),
+    ...emails().map((e) => `email:${e.fichier}`),
     ...parPriorite(f()?.demandes ?? []).map((d) => `demande:${d.fichier}`),
-    ...parPriorite(f()?.actionsDues ?? []).map((p) => `relance:${p.slug}`),
+    ...relances().map((p) => `relance:${p.slug}`),
   ];
   const aller = (delta: 1 | -1) => {
     const cle = carteVoisine(cles(), carteActive(), delta);
@@ -544,13 +621,49 @@ function AFaire() {
   });
   return (
     <View class="gap-2">
-      <Titre texte="À appeler ou contacter par WhatsApp" nombre={(f()?.appels ?? []).length} />
-      <Each of={parPriorite(f()?.appels ?? [])} key={(a) => a.slug}>
-        {(a) => <Appel a={a()} />}
+      <Titre texte="À valider" nombre={aValider().length} />
+      <Each of={aValider()} key={(c) => c.slug}>
+        {(c) => <AValider c={c()} />}
       </Each>
 
-      <Titre texte="Emails à valider" nombre={(f()?.emailsAValider ?? []).length} />
-      <Each of={parPriorite(f()?.emailsAValider ?? [])} key={(e) => e.fichier}>
+      <Titre texte="Réponses reçues" nombre={(f()?.reponses ?? []).length} />
+      <Each of={parPriorite(f()?.reponses ?? [])} key={(r) => r.fichier}>
+        {(r) => (
+          <Carte cle={`reponse:${r().fichier}`}>
+            <Gras texte={r().objet ?? r().fichier} cle={`reponse:${r().fichier}`} />
+            <Discret
+              texte={ligneReponse(r())}
+              cle={`reponse:${r().fichier}`}
+              decalage={compter(r().objet ?? r().fichier)}
+            />
+            <Apercu
+              texte={r().texte}
+              cle={`reponse:${r().fichier}`}
+              decalage={compter(r().objet ?? r().fichier, ligneReponse(r()))}
+            />
+            <Reponse
+              cible={`reponse:${r().fichier}`}
+              consigne={r().consigne}
+              placeholder="Ce que tu veux répondre, ou comment traiter ce message…"
+              actions={[
+                {
+                  label: "Marquer comme traitée",
+                  ton: "neutre",
+                  onPress: () => agir(`/api/reponses/${r().fichier}`, {}),
+                },
+              ]}
+            />
+          </Carte>
+        )}
+      </Each>
+
+      <Titre texte="En attente de réponse" nombre={enAttente().length} />
+      <Each of={enAttente()} key={(p) => p.slug}>
+        {(p) => <EnAttente p={p()} />}
+      </Each>
+
+      <Titre texte="Autres emails à valider" nombre={emails().length} />
+      <Each of={emails()} key={(e) => e.fichier}>
         {(e) => (
           <Carte cle={`email:${e().fichier}`}>
             <Gras texte={e().objet ?? e().fichier} cle={`email:${e().fichier}`} />
@@ -588,37 +701,6 @@ function AFaire() {
         )}
       </Each>
 
-      <Titre texte="Réponses reçues" nombre={(f()?.reponses ?? []).length} />
-      <Each of={parPriorite(f()?.reponses ?? [])} key={(r) => r.fichier}>
-        {(r) => (
-          <Carte cle={`reponse:${r().fichier}`}>
-            <Gras texte={r().objet ?? r().fichier} cle={`reponse:${r().fichier}`} />
-            <Discret
-              texte={ligneReponse(r())}
-              cle={`reponse:${r().fichier}`}
-              decalage={compter(r().objet ?? r().fichier)}
-            />
-            <Apercu
-              texte={r().texte}
-              cle={`reponse:${r().fichier}`}
-              decalage={compter(r().objet ?? r().fichier, ligneReponse(r()))}
-            />
-            <Reponse
-              cible={`reponse:${r().fichier}`}
-              consigne={r().consigne}
-              placeholder="Ce que tu veux répondre, ou comment traiter ce message…"
-              actions={[
-                {
-                  label: "Marquer comme traitée",
-                  ton: "neutre",
-                  onPress: () => agir(`/api/reponses/${r().fichier}`, {}),
-                },
-              ]}
-            />
-          </Carte>
-        )}
-      </Each>
-
       <Titre texte="Demandes des agents" nombre={(f()?.demandes ?? []).length} />
       <Each of={parPriorite(f()?.demandes ?? [])} key={(d) => d.fichier}>
         {(d) => (
@@ -649,8 +731,8 @@ function AFaire() {
         )}
       </Each>
 
-      <Titre texte="Relances dues" nombre={(f()?.actionsDues ?? []).length} />
-      <Each of={parPriorite(f()?.actionsDues ?? [])} key={(p) => p.slug}>
+      <Titre texte="Relances dues" nombre={relances().length} />
+      <Each of={relances()} key={(p) => p.slug}>
         {(p) => (
           <Carte cle={`relance:${p().slug}`}>
             <Gras texte={p().nom} cle={`relance:${p().slug}`} />
@@ -670,6 +752,11 @@ function AFaire() {
             />
           </Carte>
         )}
+      </Each>
+
+      <Titre texte="En préparation" nombre={enPreparation().length} />
+      <Each of={enPreparation()} key={(p) => p.slug}>
+        {(p) => <Discret texte={`${p().nom} : ${p().raison}`} />}
       </Each>
     </View>
   );

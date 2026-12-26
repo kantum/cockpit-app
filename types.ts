@@ -50,6 +50,18 @@ export type ResumeFiche = {
 
 export type AppelProspect = ResumeFiche & { notes?: string | null };
 
+export type CarteAValider = ResumeFiche & {
+  fichier: string;
+  mode: "email" | "message";
+  destinataire?: string | null;
+  objet?: string | null;
+  message: string;
+  expire?: string | null;
+  mobile?: string | null;
+};
+
+export type EnPreparation = ResumeFiche & { raison: string };
+
 export type EmailAValider = {
   fichier: string;
   objet?: string | null;
@@ -92,6 +104,9 @@ export type Etat = {
   date: string;
   parStatut: Record<string, number>;
   aFaire: {
+    aValider?: CarteAValider[];
+    enPreparation?: EnPreparation[];
+    enAttente?: ResumeFiche[];
     appels: AppelProspect[];
     emailsAValider: EmailAValider[];
     reponses: Reponse[];
