@@ -14,6 +14,8 @@ const carte = (slug: string, nom: string, mode: "email" | "message" = "message")
   message: `Bonjour ${nom}, voici votre site.`,
   expire: mode === "message" ? "2026-12-26" : null,
   mobile: "+33612345678",
+  version: "v1",
+  controle: { date: "2026-12-19", remarques: ["Tarifs à confirmer."] },
   consigne: null,
 });
 const aFaire = {
@@ -58,6 +60,8 @@ test("la carte montre la démo, le message, et envoie la correction demandée", 
   await app.waitFor("text:Bonjour Plomberie Test, voici votre site.");
   expect(app.shows("text:WhatsApp ou SMS au 06 12 34 56 78")).toBe(true);
   expect(app.shows("text:Fixe : mis de côté : ni mobile ni email")).toBe(true);
+  expect(app.shows("text:Site testé et relu le 2026-12-19")).toBe(true);
+  expect(app.shows("text:À vérifier : Tarifs à confirmer.")).toBe(true);
   expect(app.count("role:button[Ouvrir la démo]")).toBe(1);
   expect(app.count("role:button[Envoyer par WhatsApp]")).toBe(1);
   expect(app.count("role:button[Envoyer par SMS]")).toBe(1);

@@ -469,7 +469,7 @@ async function envoyerMessage(c: CarteAValider, canal: "whatsapp" | "sms") {
     return;
   }
   if (await confirmer("Message parti ?", "Confirme seulement s'il est envoyé. Sinon annule : rien ne change."))
-    await agir(`/api/messages/${c.fichier}`, { canal, expire: c.expire });
+    await agir(`/api/messages/${c.fichier}`, { canal, expire: c.expire, version: c.version });
 }
 
 function AValider(props: { c: CarteAValider }) {
@@ -483,7 +483,7 @@ function AValider(props: { c: CarteAValider }) {
               label: "Valider et envoyer",
               onPress: async () =>
                 (await confirmer(`Envoyer à ${c().nom} ?`, "L'email part au prochain envoi (matin ouvré).")) &&
-                agir(`/api/emails/${c().fichier}`, { decision: "valider" }),
+                agir(`/api/emails/${c().fichier}`, { decision: "valider", version: c().version }),
             },
           ]
         : [
@@ -508,6 +508,14 @@ function AValider(props: { c: CarteAValider }) {
       <View class="flex-row flex-wrap gap-2">
         <Bouton label="Ouvrir la démo" ton="neutre" onPress={() => ouvrir(c().demo_url)} />
       </View>
+      {c().controle ? (
+        <View class="gap-1">
+          <Text class="text-sm text-muted-foreground">{`Site testé et relu le ${c().controle?.date}`}</Text>
+          <Each of={c().controle?.remarques ?? []} key={(r) => r}>
+            {(r) => <Text class="text-sm text-foreground">{`À vérifier : ${r()}`}</Text>}
+          </Each>
+        </View>
+      ) : null}
       <View class="gap-1 rounded-xl bg-muted/50 p-3">
         <Discret texte={ligneDestinataire(c())} cle={cle()} decalage={compter(c().nom, ligneCarte(c()))} />
         {c().objet ? <Text class="text-sm font-semibold text-foreground">{c().objet}</Text> : null}

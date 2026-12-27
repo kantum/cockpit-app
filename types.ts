@@ -58,6 +58,9 @@ export type CarteAValider = ResumeFiche & {
   message: string;
   expire?: string | null;
   mobile?: string | null;
+  // Version du site contrôlée et relue : renvoyée à l'envoi, refusé si le site a changé depuis.
+  version?: string | null;
+  controle?: { date: string; remarques: string[] } | null;
 };
 
 export type EnPreparation = ResumeFiche & { raison: string };
